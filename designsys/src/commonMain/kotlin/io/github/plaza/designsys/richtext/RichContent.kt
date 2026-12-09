@@ -87,6 +87,7 @@ import androidx.compose.ui.unit.isUnspecified
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
+import coil3.memory.MemoryCache
 import coil3.request.ImageRequest
 import io.github.plaza.core.richtext.InlineNode
 import io.github.plaza.core.richtext.InlineStyle
@@ -749,6 +750,7 @@ private fun BlockImage(
                 ImageRequest
                     .Builder(context)
                     .data(node.url)
+                    .placeholderMemoryCacheKey(MemoryCache.Key(node.url))
                     .allowMeteredImage(allowMetered)
                     .apply {
                         // A bitmap decodes at its own size or smaller, so the decoded dimensions
