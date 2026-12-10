@@ -47,6 +47,10 @@ interface PostDetailDao {
     @Query("SELECT * FROM post_details WHERE postId = :postId")
     fun observeThread(postId: Long): Flow<CachedThread?>
 
+    @Transaction
+    @Query("SELECT * FROM post_details WHERE postId = :postId")
+    suspend fun findThread(postId: Long): CachedThread?
+
     @Query("SELECT * FROM post_details WHERE postId = :postId")
     suspend fun findDetail(postId: Long): PostDetailEntity?
 

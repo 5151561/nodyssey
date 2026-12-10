@@ -7,7 +7,9 @@ import androidx.paging.Pager
 import androidx.paging.PagingConfig
 import androidx.paging.PagingData
 import androidx.paging.map
+import io.github.nodyssey.core.NodeSeekSite
 import io.github.nodyssey.data.local.CacheSessionEntity
+import io.github.nodyssey.data.local.CachedThread
 import io.github.nodyssey.data.local.CommentEntity
 import io.github.nodyssey.data.local.FeedPostRow
 import io.github.nodyssey.data.local.NodeSeekDatabase
@@ -649,18 +651,42 @@ class OfflineFirstPostRepository(
         val listRow = database.feedDao().findPost(postId)
         // The cached thread is the better source for a deep link: it is what was just rendered,
         // whereas `posts` holds nothing at all for a thread no feed ever carried.
-        val cached = database.postDetailDao().findDetail(postId)
+        //
+        // It is also the fresher source whenever the reader refreshed inside the thread (or
+        // scrolled onto newly posted pages) while `posts` still holds the count from before the
+        // thread was opened: taking the highest floor rendered on screen advances the read baseline
+        // so the next feed refresh does not flag those already-read replies as unread.
+        val cachedThread = database.postDetailDao().findThread(postId)
+        val cached = cachedThread?.detail
+        val highestSeenFloor = cachedThread?.highestSeenFloor()
+        val seenComments = maxOf(listRow?.commentCount ?: 0, highestSeenFloor ?: 0)
+        val totalComments =
+            when {
+                listRow?.commentCount != null && highestSeenFloor != null ->
+                    maxOf(listRow.commentCount, highestSeenFloor)
+
+                listRow?.commentCount != null -> listRow.commentCount
+
+                // Only record a thread's own highest floor as the history total once its last page
+                // is loaded, so a deep link onto page 1 of a multi-page thread does not claim the
+                // whole thread has only ten replies.
+                cachedThread != null &&
+                    cachedThread.detail.lastLoadedPage >= cachedThread.detail.totalPages &&
+                    highestSeenFloor != null -> highestSeenFloor
+
+                else -> null
+            }
         database.readMarkDao().markRead(
             postId = postId,
-            // Zero when the post was never in a cached list (a deep link), which is the honest
-            // baseline: every reply is then genuinely new to this user.
-            commentCount = listRow?.commentCount ?: 0,
+            // Zero when the post was never in a cached list and no numbered floors were rendered,
+            // which is the honest baseline: every reply is then genuinely new to this user.
+            commentCount = seenComments,
             nowMillis = clock.nowMillis(),
             title = cached?.title ?: listRow?.title,
             authorName = cached?.body?.authorName ?: listRow?.authorName,
             authorUid = cached?.body?.authorUid ?: listRow?.authorUid,
             categoryTitle = cached?.body?.categoryTitle ?: listRow?.categoryTitle,
-            totalComments = listRow?.commentCount,
+            totalComments = totalComments,
         )
         trimReadHistory()
     }
@@ -854,6 +880,9 @@ class OfflineFirstPostRepository(
         const val MAX_CACHED_THREADS = 60
     }
 }
+
+private fun CachedThread.highestSeenFloor(): Int? =
+    comments.mapNotNull { NodeSeekSite.parseFloorNumber(it.content.floor) }.maxOrNull()
 
 private fun ReadHistoryRow.toHistoryEntry(): ReadHistoryEntry =
     ReadHistoryEntry(
