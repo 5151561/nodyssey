@@ -60,6 +60,14 @@ import kotlin.math.roundToInt
  *    `monospace` instead of being hijacked into proportional sans-serif!), while
  *    [rewriteForAndroidSvg] appends an appropriate generic fallback to stacks that omit one.
  *
+ *  * **XML entity and numeric character references in text nodes are dropped.** AndroidSVG 1.4 drives
+ *    `XmlPullParser` with `nextToken()`, which emits `ENTITY_REF` for `&lt;`, `&gt;`, `&amp;`,
+ *    `&quot;`, `&apos;`, and numeric references like `&#43;`, yet its `switch` omits `ENTITY_REF`
+ *    entirely — silently deleting `+` from `Disney&#43;`, `<` from `bash &lt;(curl ...)`, and
+ *    separators in mail-connectivity rows, shifting the rest of the line left. [rewriteForAndroidSvg]
+ *    decodes safe character references directly and wraps XML-special decoded characters (`<`, `&`)
+ *    in `<![CDATA[...]]>`, which AndroidSVG's `CDSECT` branch appends directly into the text run.
+ *
  *  * **Coil's `SvgImage` omits `RenderOptions.viewPort` when `renderToBitmap = false`.** Calling
  *    `SVG.renderToCanvas(canvas, renderOptions)` with no explicit viewport makes AndroidSVG size the
  *    root to `canvas.width × canvas.height` (the whole window's `RecordingCanvas`) while Compose's
@@ -98,6 +106,11 @@ class CompatSvgParser(
 
         private val paint by lazy(LazyThreadSafetyMode.NONE) {
             Paint().apply {
+                // Match AndroidSVG's `SVGAndroidRenderer.RendererState` paint configuration so
+                // `textLength` scaling and width estimates agree with the unhinted linear advances
+                // AndroidSVG actually draws with.
+                flags = Paint.ANTI_ALIAS_FLAG or Paint.LINEAR_TEXT_FLAG or Paint.SUBPIXEL_TEXT_FLAG
+                hinting = Paint.HINTING_OFF
                 typeface = Typeface.MONOSPACE
                 textSize = MEASURE_TEXT_SIZE
             }
@@ -430,6 +443,12 @@ internal fun rewriteForAndroidSvg(svg: String, metrics: SvgTextMetrics): String?
         out = applyTextLengthScaling(out, metrics)
     }
 
+    // AndroidSVG 1.4 uses `XmlPullParser.nextToken()` without handling `ENTITY_REF`, silently
+    // dropping every `&lt;`, `&amp;`, `&#43;`, etc. inside `<text>` / `<tspan>` content.
+    if ('&' in out && HAS_TEXT_ELEMENT.containsMatchIn(out)) {
+        out = resolveTextEntitiesForAndroidSvg(out)
+    }
+
     return out.takeIf { it != svg }
 }
 
@@ -628,6 +647,82 @@ private fun isSerifFamilyName(name: String): Boolean =
         "song" in name ||
         name in SERIF_FAMILY_HINTS
 
+/**
+ * Rewrites XML entity and numeric character references inside `<text>...</text>` character data so
+ * AndroidSVG 1.4 does not drop them. Existing `<![CDATA[...]]>`, XML comments, and child tags
+ * (whose attribute values `XmlPullParser` already decodes) are passed through untouched.
+ */
+private fun resolveTextEntitiesForAndroidSvg(svg: String): String =
+    TEXT_ELEMENT.replace(svg) { match ->
+        val attrs = match.groupValues[1]
+        val body = match.groupValues[2]
+        if ('&' !in body) return@replace match.value
+        val rewrittenBody = rewriteTextBodyEntities(body)
+        if (rewrittenBody == body) match.value else "<text$attrs>$rewrittenBody</text>"
+    }
+
+private fun rewriteTextBodyEntities(body: String): String {
+    val result = StringBuilder(body.length)
+    var cursor = 0
+    for (token in TEXT_BODY_NON_TEXT_TOKEN.findAll(body)) {
+        if (token.range.first > cursor) {
+            appendDecodedXmlText(result, body.substring(cursor, token.range.first))
+        }
+        result.append(token.value)
+        cursor = token.range.last + 1
+    }
+    if (cursor < body.length) {
+        appendDecodedXmlText(result, body.substring(cursor))
+    }
+    return result.toString()
+}
+
+private fun appendDecodedXmlText(out: StringBuilder, text: String) {
+    if ('&' !in text) {
+        out.append(text)
+        return
+    }
+    var cursor = 0
+    for (match in ENTITY.findAll(text)) {
+        if (match.range.first > cursor) {
+            out.append(text, cursor, match.range.first)
+        }
+        val decoded = decodeXmlEntity(match.groupValues[1])
+        when {
+            decoded == null -> out.append(match.value)
+
+            decoded == "<" || decoded == "&" || (decoded == ">" && out.endsWith("]]")) -> {
+                out.append("<![CDATA[").append(decoded).append("]]>")
+            }
+
+            else -> out.append(decoded)
+        }
+        cursor = match.range.last + 1
+    }
+    if (cursor < text.length) {
+        out.append(text, cursor, text.length)
+    }
+}
+
+private fun decodeXmlEntity(body: String): String? {
+    val codePoint =
+        when {
+            body.startsWith("#x") || body.startsWith("#X") -> body.drop(2).toIntOrNull(16)
+            body.startsWith("#") -> body.drop(1).toIntOrNull()
+            else -> return NAMED_ENTITIES[body]
+        } ?: return null
+    if (!isValidXml10CodePoint(codePoint)) return null
+    return String(Character.toChars(codePoint))
+}
+
+private fun isValidXml10CodePoint(cp: Int): Boolean =
+    cp == 0x9 ||
+        cp == 0xA ||
+        cp == 0xD ||
+        cp in 0x20..0xD7FF ||
+        cp in 0xE000..0xFFFD ||
+        cp in 0x10000..0x10FFFF
+
 /** How far right the longest line reaches once drawn, in px. Lengths here are already in em. */
 private fun widestDrawnLine(svg: String, metrics: SvgTextMetrics, fontSizePx: Float): Float =
     TEXT_ELEMENT
@@ -646,15 +741,7 @@ private fun widestDrawnLine(svg: String, metrics: SvgTextMetrics, fontSizePx: Fl
  */
 private fun drawnText(markup: String): String =
     ENTITY.replace(markup.replace(TAG, "")) { entity ->
-        val body = entity.groupValues[1]
-        when {
-            body.startsWith("#x") || body.startsWith("#X") ->
-                body.drop(2).toIntOrNull(16)?.toChar()?.toString() ?: entity.value
-
-            body.startsWith("#") -> body.drop(1).toIntOrNull()?.toChar()?.toString() ?: entity.value
-
-            else -> NAMED_ENTITIES[body] ?: entity.value
-        }
+        decodeXmlEntity(entity.groupValues[1]) ?: entity.value
     }
 
 private val ENTITY = Regex("""&(#[xX]?[0-9a-fA-F]+|[a-zA-Z]+);""")
@@ -682,7 +769,9 @@ private val DY_ATTR = Regex("""\bdy\s*=""", RegexOption.IGNORE_CASE)
 private val TEXT_WITHOUT_DY = Regex("""<text\b(?![^>]*\bdy=)""")
 private val TEXT_OPEN_TAG = Regex("""<text\b[^>]*>""", RegexOption.IGNORE_CASE)
 private val TEXT_OPEN_PREFIX = Regex("""^(<text)\b""", RegexOption.IGNORE_CASE)
-private val TEXT_ELEMENT = Regex("""<text\b([^>]*)>(.*?)</text>""", RegexOption.DOT_MATCHES_ALL)
+private val TEXT_ELEMENT = Regex("""<text\b([^>]*)>(.*?)</text>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+private val TEXT_BODY_NON_TEXT_TOKEN =
+    Regex("""<!\[CDATA\[.*?]]>|<![-]{2}.*?[-]{2}>|<[a-zA-Z/][^>]*>""", RegexOption.DOT_MATCHES_ALL)
 private val X_IN_EM = Regex("""\bx="(-?[0-9.]+)em"""")
 private val HAS_TEXT_ELEMENT = Regex("""<(?:text|tspan)\b""", RegexOption.IGNORE_CASE)
 private val WHITE_SPACE_PRE_CSS = Regex("""white-space\s*:\s*pre(?:-wrap)?\b""", RegexOption.IGNORE_CASE)
@@ -703,7 +792,7 @@ private val X_IN_PX = Regex("""\bx\s*=\s*["'](-?[0-9.]+)(?:px)?["']""", RegexOpt
 private val FONT_SIZE_ATTR = Regex("""\bfont-size\s*=\s*["']([0-9.]+)(?:px)?["']""", RegexOption.IGNORE_CASE)
 private const val MIN_TEXT_LENGTH_SCALE = 0.25f
 private const val MAX_TEXT_LENGTH_SCALE = 4f
-private const val TEXT_LENGTH_TOLERANCE = 0.01f
+private const val TEXT_LENGTH_TOLERANCE = 0.002f
 private val CSS_FONT_FAMILY = Regex("""(\bfont-family\s*:\s*)([^;{}]+)""", RegexOption.IGNORE_CASE)
 private val ATTR_FONT_FAMILY_DQ = Regex("""(\bfont-family\s*=\s*")([^"]+)(")""", RegexOption.IGNORE_CASE)
 private val ATTR_FONT_FAMILY_SQ = Regex("""(\bfont-family\s*=\s*')([^']+)(')""", RegexOption.IGNORE_CASE)

@@ -338,21 +338,64 @@ class CompatSvgParserTest {
         assertTrue(rewritten, rewritten.contains("""<text x="14" y="60" textLength="45" lengthAdjust="spacingAndGlyphs">abcde</text>"""))
     }
 
-    private suspend fun decodeVector(markup: String, size: Size) =
-        requireNotNull(
-            SvgDecoder
-                .Factory(parser = CompatSvgParser(), renderToBitmap = false)
-                .create(
-                    result =
-                    SourceFetchResult(
-                        source = ImageSource(source = Buffer().writeUtf8(markup), fileSystem = FileSystem.SYSTEM),
-                        mimeType = "image/svg+xml",
-                        dataSource = DataSource.MEMORY,
-                    ),
-                    options = Options(context = ApplicationProvider.getApplicationContext(), size = size),
-                    imageLoader = ImageLoader(ApplicationProvider.getApplicationContext()),
-                )?.decode(),
-        )
+    /**
+     * AndroidSVG 1.4 calls `XmlPullParser.nextToken()` without handling `ENTITY_REF`, silently
+     * dropping `&lt;`, `&amp;`, `&#43;`, etc. inside `<text>` / `<tspan>` content.
+     */
+    @Test
+    fun `xml entities and numeric char refs in text nodes are resolved so AndroidSVG renders them`() =
+        runTest {
+            val markup =
+                """<svg xmlns="http://www.w3.org/2000/svg" width="200" height="40">""" +
+                    """<text x="10" y="25"><tspan data-q="a&amp;b">Disney&#43; &lt;&amp;&gt;</tspan><![CDATA[&amp;]]></text>""" +
+                    """</svg>"""
+            val rewritten = rewriteForAndroidSvg(markup, GridMetrics)
+
+            assertNotNull(rewritten)
+            assertTrue(
+                rewritten!!,
+                rewritten.contains("""<tspan data-q="a&amp;b">Disney+ <![CDATA[<]]><![CDATA[&]]>></tspan><![CDATA[&amp;]]>"""),
+            )
+
+            // Verify end-to-end against AndroidSVG: stock parser silently drops `&#43;` and `&lt;`
+            // (rendering a blank bitmap), while CompatSvgParser draws the actual glyphs.
+            val entityOnlySvg =
+                """<svg xmlns="http://www.w3.org/2000/svg" width="120" height="40">""" +
+                    """<text x="10" y="30" font-size="24" fill="#ffffff">&#43;&lt;&amp;</text>""" +
+                    """</svg>"""
+            val stockPixels = countNonTransparentPixels(decodeVector(entityOnlySvg, Size.ORIGINAL, Svg.Parser.DEFAULT).image)
+            val compatPixels = countNonTransparentPixels(decodeVector(entityOnlySvg, Size.ORIGINAL, CompatSvgParser()).image)
+
+            assertEquals("Stock AndroidSVG 1.4 was expected to drop ENTITY_REF tokens", 0, stockPixels)
+            assertTrue("CompatSvgParser must render decoded entity glyphs (got $compatPixels px)", compatPixels > 50)
+        }
+
+    private suspend fun decodeVector(
+        markup: String,
+        size: Size,
+        parser: Svg.Parser = CompatSvgParser(),
+    ) = requireNotNull(
+        SvgDecoder
+            .Factory(parser = parser, renderToBitmap = false)
+            .create(
+                result =
+                SourceFetchResult(
+                    source = ImageSource(source = Buffer().writeUtf8(markup), fileSystem = FileSystem.SYSTEM),
+                    mimeType = "image/svg+xml",
+                    dataSource = DataSource.MEMORY,
+                ),
+                options = Options(context = ApplicationProvider.getApplicationContext(), size = size),
+                imageLoader = ImageLoader(ApplicationProvider.getApplicationContext()),
+            )?.decode(),
+    )
+
+    private fun countNonTransparentPixels(image: coil3.Image): Int {
+        val bitmap = Bitmap.createBitmap(image.width, image.height, Bitmap.Config.ARGB_8888)
+        image.draw(Canvas(bitmap))
+        val pixels = IntArray(bitmap.width * bitmap.height)
+        bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+        return pixels.count { Color.alpha(it) > 0 }
+    }
 
     /** A font in which the grid is exactly a grid: every character one `ch` wide. */
     private object GridMetrics : SvgTextMetrics {
