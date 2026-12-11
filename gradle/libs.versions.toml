@@ -51,6 +51,9 @@ okhttp = "5.5.0"
 jsoup = "1.23.2"
 ksoup = "0.2.6"
 coil = "3.6.3"
+# Already on :app's runtime classpath via `coil-svg`; pinned here so `CompatSvgParser` can register
+# a system-font resolver and record vector `Picture`s directly instead of rasterising to bitmaps.
+androidsvg = "1.4"
 # libavif, AOMediaCodec's own Android build: the AV1 decoder compiled in, so a device that has
 # none can still be shown an AVIF. The version is libavif's release plus the commit it was cut
 # from, which is how that project publishes. See `AvifImageDecoder` in `:app`.
@@ -141,6 +144,7 @@ coil-network-core = { module = "io.coil-kt.coil3:coil-network-core", version.ref
 coil-network-okhttp = { module = "io.coil-kt.coil3:coil-network-okhttp", version.ref = "coil" }
 coil-test = { module = "io.coil-kt.coil3:coil-test", version.ref = "coil" }
 coil-svg = { module = "io.coil-kt.coil3:coil-svg", version.ref = "coil" }
+androidsvg = { module = "com.caverock:androidsvg-aar", version.ref = "androidsvg" }
 libavif-android = { module = "org.aomedia.avif.android:avif", version.ref = "libavif" }
 androidx-room-runtime = { module = "androidx.room:room-runtime", version.ref = "room" }
 androidx-room-ktx = { module = "androidx.room:room-ktx", version.ref = "room" }

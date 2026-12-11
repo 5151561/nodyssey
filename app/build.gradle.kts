@@ -241,6 +241,7 @@ dependencies {
     implementation(libs.coil.network.cache.control)
     // The site's generated default avatars are SVG served from a `.png` path.
     implementation(libs.coil.svg)
+    implementation(libs.androidsvg)
     /*
      * AVIF in software, for the phones whose own decoder cannot do it.
      *

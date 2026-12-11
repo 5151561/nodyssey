@@ -83,7 +83,6 @@ fun ReportSourceDialog(
         var zoom by remember(source) { mutableFloatStateOf(1f) }
         val copy = rememberClipboardCopy()
         val confirmation = stringResource(Res.string.post_code_copied)
-        val coloured = rememberTerminalText(source, spans)
 
         // The dialog is its own window, and so its own layout root, but it is composed from inside the
         // post's `SelectionContainer` and would inherit that container's `LocalSelectionRegistrar`.
@@ -130,9 +129,10 @@ fun ReportSourceDialog(
                     }
 
                     BoxWithFit(columns = columns, zoom = zoom, onZoom = { zoom = it }) { fontScale ->
+                        val scaledStyle = ReportTerminalStyle.scaledBy(fontScale)
                         Text(
-                            text = coloured,
-                            style = ReportTerminalStyle.scaledBy(fontScale),
+                            text = rememberTerminalText(source, spans, style = scaledStyle),
+                            style = scaledStyle,
                             color = TerminalInk,
                             softWrap = false,
                         )
@@ -173,7 +173,6 @@ fun ReportSourceBlock(
     }
     val copy = rememberClipboardCopy()
     val confirmation = stringResource(Res.string.post_code_copied)
-    val coloured = rememberTerminalText(source, spans)
 
     Column(
         modifier = modifier
@@ -218,9 +217,10 @@ fun ReportSourceBlock(
                     .horizontalScroll(rememberScrollState())
                     .padding(horizontal = Spacing.md, vertical = Spacing.xs),
             ) {
+                val scaledStyle = ReportTerminalStyle.scaledBy(fitted * zoom)
                 Text(
-                    text = coloured,
-                    style = ReportTerminalStyle.scaledBy(fitted * zoom),
+                    text = rememberTerminalText(source, spans, style = scaledStyle),
+                    style = scaledStyle,
                     color = TerminalInk,
                     softWrap = false,
                 )
