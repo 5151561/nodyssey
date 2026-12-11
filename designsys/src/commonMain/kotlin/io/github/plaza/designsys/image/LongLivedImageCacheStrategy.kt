@@ -1,12 +1,30 @@
 package io.github.plaza.designsys.image
 
+import coil3.Extras
+import coil3.getExtra
 import coil3.network.CacheStrategy
 import coil3.network.NetworkHeaders
 import coil3.network.NetworkRequest
 import coil3.network.NetworkResponse
+import coil3.request.ImageRequest
 import coil3.request.Options
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
+
+/**
+ * Per-request opt-in to serve an existing disk-cache entry without network revalidation.
+ *
+ * Opening a post's image in the full-screen viewer requests `Size.ORIGINAL`, which misses Coil's
+ * memory cache whenever the inline post view downsampled the image. Without this opt-in, a host
+ * that sends `Cache-Control: no-cache`, `max-age=0`, or no freshness headers forces a network
+ * round trip to revalidate bytes that were just written to disk — and fails under 仅 Wi-Fi 加载图片
+ * even after the reader explicitly loaded the image inline.
+ */
+val PreferDiskCache = Extras.Key(default = false)
+
+/** Serves an already-cached disk response without revalidating against the network; see [PreferDiskCache]. */
+fun ImageRequest.Builder.preferDiskCache(prefer: Boolean): ImageRequest.Builder =
+    apply { extras.set(PreferDiskCache, prefer) }
 
 /**
  * Lets a picture whose address outlives its content be served from disk for [maxAge], whatever the
@@ -42,7 +60,10 @@ class LongLivedImageCacheStrategy(
         cacheResponse: NetworkResponse,
         networkRequest: NetworkRequest,
         options: Options,
-    ): CacheStrategy.ReadResult = delegate.read(cacheResponse, networkRequest, options)
+    ): CacheStrategy.ReadResult {
+        if (options.getExtra(PreferDiskCache)) return CacheStrategy.ReadResult(cacheResponse)
+        return delegate.read(cacheResponse, networkRequest, options)
+    }
 
     override suspend fun write(
         cacheResponse: NetworkResponse?,

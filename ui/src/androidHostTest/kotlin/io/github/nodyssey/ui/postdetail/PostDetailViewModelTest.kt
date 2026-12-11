@@ -451,6 +451,32 @@ class PostDetailViewModelTest {
             assertEquals(listOf(1), tracked.all().map { it.lastKnownCount })
         }
 
+    @Test
+    fun `refreshing inside the thread advances the read baseline so a subsequent list refresh shows no unread replies`() =
+        runTest(dispatcher) {
+            givenListedPost(postId = 42, commentCount = 2)
+            remote.detailResult = { postId, page ->
+                val detail = FakePostRemoteDataSource.detail(postId, page, commentCount = 2, totalPages = 1)
+                detail.copy(comments = detail.comments.mapIndexed { i, c -> c.copy(floor = "#${i + 1}") })
+            }
+            val vm = viewModel()
+            advanceUntilIdle()
+            assertEquals(2, database.readMarkDao().find(42)?.lastSeenCommentCount)
+
+            // Three new replies arrive while the reader is inside the thread and pulls to refresh.
+            remote.detailResult = { postId, page ->
+                val detail = FakePostRemoteDataSource.detail(postId, page, commentCount = 5, totalPages = 1)
+                detail.copy(comments = detail.comments.mapIndexed { i, c -> c.copy(floor = "#${i + 1}") })
+            }
+            vm.pullRefresh()
+            advanceUntilIdle()
+
+            // Returning to the feed and refreshing brings the list up to 5 replies — none should be unread.
+            givenListedPost(postId = 42, commentCount = 5)
+            assertEquals(5, database.readMarkDao().find(42)?.lastSeenCommentCount)
+            assertNull(repository.seenRepliesIfUnread(42))
+        }
+
     /** The window is still what suppresses the request when the list has nothing new to report. */
     @Test
     fun `a fresh cached thread the list agrees with is still shown without a request`() =

@@ -176,4 +176,82 @@ class ReadMarkTest {
 
             assertNull(repository.seenRepliesIfUnread(999))
         }
+
+    /**
+     * Refreshing inside a thread fetches replies that the stale `posts` row does not know about
+     * yet. The read baseline must advance to the highest floor rendered on screen so returning to
+     * the list and refreshing it does not flag those already-read replies as unread.
+     */
+    @Test
+    fun `refreshing inside a thread past the stale list count clears unread replies on the next list refresh`() =
+        runTest {
+            givenPost(postId = 7, commentCount = 5)
+            repository.markThreadRead(7)
+
+            remote.detailResult = { postId, page ->
+                numberedDetail(postId = postId, page = page, floors = 1..8, totalPages = 1)
+            }
+            repository.refreshThread(postId = 7, page = 1)
+            repository.markThreadRead(7)
+
+            // Returning to the list and refreshing brings the feed up to the same 8 replies.
+            givenPost(postId = 7, commentCount = 8)
+            val afterCaughtUp = feedRows().first { it.summary.postId == 7L }
+            assertEquals(8, database.readMarkDao().find(7)?.lastSeenCommentCount)
+            assertEquals(0, afterCaughtUp.newCommentCount)
+
+            // Only a 9th reply arriving afterwards should appear as unread.
+            givenPost(postId = 7, commentCount = 9)
+            val afterOneMore = feedRows().first { it.summary.postId == 7L }
+            assertEquals(1, afterOneMore.newCommentCount)
+        }
+
+    @Test
+    fun `reading only page 1 of a multi-page thread does not mark unseen later pages as read`() =
+        runTest {
+            givenPost(postId = 7, commentCount = 15)
+            repository.markThreadRead(7)
+
+            remote.detailResult = { postId, page ->
+                numberedDetail(postId = postId, page = page, floors = 1..10, totalPages = 3)
+            }
+            repository.refreshThread(postId = 7, page = 1)
+            repository.markThreadRead(7)
+
+            givenPost(postId = 7, commentCount = 25)
+            val feedPost = feedRows().first { it.summary.postId == 7L }
+            assertEquals(15, database.readMarkDao().find(7)?.lastSeenCommentCount)
+            assertEquals(10, feedPost.newCommentCount)
+        }
+
+    @Test
+    fun `reading a deep-linked thread records its highest floor so the feed later agrees it was read`() =
+        runTest {
+            remote.detailResult = { postId, page ->
+                numberedDetail(postId = postId, page = page, floors = 1..6, totalPages = 1)
+            }
+            repository.refreshThread(postId = 7, page = 1)
+            repository.markThreadRead(7)
+
+            givenPost(postId = 7, commentCount = 6)
+            val feedPost = feedRows().first { it.summary.postId == 7L }
+            assertEquals(6, database.readMarkDao().find(7)?.lastSeenCommentCount)
+            assertEquals(0, feedPost.newCommentCount)
+        }
+
+    private fun numberedDetail(
+        postId: Long,
+        page: Int,
+        floors: IntRange,
+        totalPages: Int,
+    ) = FakePostRemoteDataSource
+        .detail(postId = postId, page = page, commentCount = floors.count(), totalPages = totalPages)
+        .let { detail ->
+            detail.copy(
+                comments =
+                detail.comments.zip(floors.toList()) { comment, floor ->
+                    comment.copy(floor = "#$floor")
+                },
+            )
+        }
 }

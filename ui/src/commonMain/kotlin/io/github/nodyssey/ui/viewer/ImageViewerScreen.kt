@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImagePainter
 import coil3.compose.LocalPlatformContext
 import coil3.compose.rememberAsyncImagePainter
+import coil3.memory.MemoryCache
 import coil3.request.ImageRequest
 import io.github.nodyssey.ui.common.rememberShareText
 import io.github.nodyssey.ui.resources.Res
@@ -79,6 +80,7 @@ import io.github.plaza.designsys.image.ImageLoadFailure
 import io.github.plaza.designsys.image.ImagesDeferredException
 import io.github.plaza.designsys.image.allowMeteredImage
 import io.github.plaza.designsys.image.diagnoseImageFailure
+import io.github.plaza.designsys.image.preferDiskCache
 import io.github.plaza.designsys.theme.Spacing
 import io.github.plaza.designsys.theme.TABULAR_FIGURES
 import org.jetbrains.compose.resources.stringResource
@@ -274,10 +276,17 @@ private fun ZoomableImage(
     var allowMetered by remember(url) { mutableStateOf(false) }
     val context = LocalPlatformContext.current
     val request =
-        remember(url, allowMetered) {
+        remember(url, allowMetered, retryToken) {
             ImageRequest
                 .Builder(context)
                 .data(url)
+                // Show whatever the post already decoded on frame 0 — zero black flash while a
+                // downsampled inline image upgrades to `Size.ORIGINAL` (or while interceptors
+                // complete on a memory-cache hit).
+                .placeholderMemoryCacheKey(MemoryCache.Key(url))
+                // Re-use the disk cache written by the inline view without revalidating on the
+                // network, unless the reader explicitly tapped 重试.
+                .preferDiskCache(retryToken == 0)
                 .allowMeteredImage(allowMetered)
                 .build()
         }
