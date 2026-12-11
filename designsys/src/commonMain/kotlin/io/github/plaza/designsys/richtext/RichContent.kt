@@ -997,10 +997,10 @@ fun CodeBlockView(node: RichNode.CodeBlock) {
     // in both themes — see [rememberTerminalText] for why that palette cannot move onto a light
     // surface. Ordinary code keeps the app's surface, where it has always been.
     val terminal = node.spans.isNotEmpty()
-    val code = rememberTerminalText(node.code, node.spans)
     val ground = if (terminal) TerminalGround else LocalPlazaLayers.current.inset
     val ink = if (terminal) TerminalInk else MaterialTheme.colorScheme.onSurface
     val chrome = if (terminal) TerminalInk.copy(alpha = TERMINAL_CHROME_ALPHA) else MaterialTheme.colorScheme.onSurfaceVariant
+    val coloured = if (terminal) rememberTerminalText(node.code, node.spans, style = CodeStyle) else null
 
     val language = node.language?.takeIf { it.isNotBlank() }
 
@@ -1025,7 +1025,7 @@ fun CodeBlockView(node: RichNode.CodeBlock) {
             }
             // Code must never reflow, so it scrolls sideways instead of wrapping.
             Text(
-                text = code,
+                text = coloured ?: AnnotatedString(node.code),
                 style = CodeStyle,
                 color = ink,
                 softWrap = false,
