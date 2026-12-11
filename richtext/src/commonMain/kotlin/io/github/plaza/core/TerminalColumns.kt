@@ -60,7 +60,7 @@ object TerminalColumns {
      * rule for decoding a surrogate pair is four lines. An unpaired surrogate reads as itself, which
      * is what the JVM does too and what keeps a truncated string from throwing here.
      */
-    private fun codePointAt(text: String, index: Int): Int {
+    fun codePointAt(text: String, index: Int): Int {
         val high = text[index]
         if (high.isHighSurrogate() && index + 1 < text.length) {
             val low = text[index + 1]
@@ -70,7 +70,10 @@ object TerminalColumns {
     }
 
     /** `Character.charCount`: how many `Char`s the code point occupied. */
-    private fun charCount(codePoint: Int): Int = if (codePoint >= 0x10000) 2 else 1
+    fun charCount(codePoint: Int): Int = if (codePoint >= 0x10000) 2 else 1
+
+    /** Terminal cell width (`1` or `2`) of [codePoint]. */
+    fun cellsOf(codePoint: Int): Int = cellsFor(codePoint)
 
     private fun cellsFor(codePoint: Int): Int = if (isWide(codePoint)) 2 else 1
 
