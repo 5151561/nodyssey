@@ -1,6 +1,7 @@
 package io.github.plaza.designsys.image
 
 import androidx.test.core.app.ApplicationProvider
+import coil3.Extras
 import coil3.PlatformContext
 import coil3.annotation.ExperimentalCoilApi
 import coil3.network.NetworkHeaders
@@ -82,6 +83,41 @@ class LongLivedImageCacheStrategyTest {
             val result = strategy.read(stored, NetworkRequest(ATTACHMENT), options)
 
             assertNull(result.response)
+        }
+
+    /**
+     * Opening an already-loaded image in the full-screen viewer requests `Size.ORIGINAL` and misses
+     * the memory cache when the inline view downsampled it. A host that answers `no-cache` (such as
+     * NodeQuality) must still be decoded from disk without a network round trip when the request
+     * opts into [PreferDiskCache], while an ordinary or retried request still revalidates.
+     */
+    @Test
+    fun `a no-cache attachment is served from disk when the request prefers the disk cache`() =
+        runTest {
+            val noCacheResponse =
+                NetworkResponse(
+                    code = 200,
+                    requestMillis = NOW,
+                    responseMillis = NOW,
+                    headers =
+                    NetworkHeaders
+                        .Builder()
+                        .set("Cache-Control", "private, no-cache, no-transform")
+                        .set("ETag", "W/\"abc123\"")
+                        .build(),
+                )
+            val stored = requireNotNull(strategy.write(null, NetworkRequest(ATTACHMENT), noCacheResponse, options).response)
+
+            val normal = strategy.read(stored, NetworkRequest(ATTACHMENT), options)
+            assertNull("without PreferDiskCache, no-cache still revalidates", normal.response)
+
+            val viewerOptions =
+                Options(
+                    context = context,
+                    extras = Extras.Builder().set(PreferDiskCache, true).build(),
+                )
+            val fromDisk = strategy.read(stored, NetworkRequest(ATTACHMENT), viewerOptions)
+            assertNotNull("with PreferDiskCache, the already-cached bytes are used directly", fromDisk.response)
         }
 
     private companion object {

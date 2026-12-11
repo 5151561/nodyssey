@@ -36,9 +36,11 @@ import io.github.plaza.designsys.image.LongLivedImageCacheStrategy
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -69,6 +71,18 @@ open class NodysseyApp :
 
     /** Lives as long as the process; the launch update check and the settings watcher below use it. */
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    /**
+     * Hot replay-1 mirror of 仅 Wi-Fi 加载图片 so [ImageNetworkPolicyInterceptor] reads the current
+     * value synchronously once DataStore has emitted its first snapshot, instead of suspending on
+     * DataStore on every memory-cache hit.
+     */
+    private val imagesOnWifiOnly by lazy {
+        container.settingsRepository.settings
+            .map { it.imagesOnWifiOnly }
+            .distinctUntilChanged()
+            .shareIn(applicationScope, SharingStarted.Eagerly, replay = 1)
+    }
 
     /**
      * 语言, put in force before anything can read a string.
@@ -134,6 +148,9 @@ open class NodysseyApp :
                 .distinctUntilChanged()
                 .collect { spec -> NotificationPollScheduler.sync(this@NodysseyApp, spec) }
         }
+        // Warm the hot replay-1 mirror before the first image request arrives so memory-cache hits
+        // do not wait on DataStore.
+        imagesOnWifiOnly
         // The image loader's fade, for the same reason and by the same route: it is a process-level
         // object that cannot read the setting itself. See [EinkAwareCrossfade].
         applicationScope.launch {
@@ -199,7 +216,7 @@ open class NodysseyApp :
                         // The interceptor is handed both rather than asking: which key means
                         // 仅 Wi-Fi 加载图片 is a settings question and what counts as Wi-Fi is the
                         // platform's, and it is testable without either.
-                        imagesOnWifiOnly = container.settingsRepository.settings.map { it.imagesOnWifiOnly },
+                        imagesOnWifiOnly = imagesOnWifiOnly,
                         hasUnmeteredNetwork = context::hasValidatedUnmeteredNetwork,
                     ),
                 )
