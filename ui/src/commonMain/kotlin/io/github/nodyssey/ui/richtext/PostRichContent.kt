@@ -64,10 +64,16 @@ fun PostRichContent(
         textStyle = textStyle,
         onQuoteRefClick = onQuoteRefClick,
         voteContent = voteContent,
-        codeBlockContent = { CodeOrReport(it) },
-        stardustContent = stardustContent ?: { StardustReceiveCard(it, avatarUrl = NodeSeekSite.avatarUrl(it.memberId)) },
+        codeBlockContent = DefaultCodeBlockContent,
+        stardustContent = stardustContent ?: DefaultStardustContent,
         selectable = selectable,
     )
+}
+
+private val DefaultCodeBlockContent: @Composable (RichNode.CodeBlock) -> Unit = { CodeOrReport(it) }
+
+private val DefaultStardustContent: @Composable (RichNode.StardustReceive) -> Unit = {
+    StardustReceiveCard(it, avatarUrl = NodeSeekSite.avatarUrl(it.memberId))
 }
 
 /**

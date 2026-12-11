@@ -9,6 +9,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,11 +46,13 @@ internal fun postCardTitleStyle(
     lineHeightSp: Float = 22f,
 ): TextStyle {
     val base = MaterialTheme.typography.titleMedium
-    val scale = sizeSp / TITLE_MEDIUM_SP
-    return base.copy(
-        fontSize = base.fontSize * scale,
-        lineHeight = base.fontSize * scale * (lineHeightSp / sizeSp),
-    )
+    return remember(base, sizeSp, lineHeightSp) {
+        val scale = sizeSp / TITLE_MEDIUM_SP
+        base.copy(
+            fontSize = base.fontSize * scale,
+            lineHeight = base.fontSize * scale * (lineHeightSp / sizeSp),
+        )
+    }
 }
 
 /** `titleMedium`'s own size, which [postCardTitleStyle] scales from. */
@@ -99,18 +102,29 @@ internal fun PostBadges(
  */
 @Composable
 internal fun PostReplyStat(post: FeedPost) {
+    val count = post.summary.commentCount
+    if (post.newCommentCount <= 0) {
+        if (count != null) {
+            MetaStat(
+                icon = PlazaIcons.ModeComment,
+                value = count.toString(),
+                contentDescription = stringResource(Res.string.post_reply_count, count),
+            )
+        }
+        return
+    }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
     ) {
-        post.summary.commentCount?.let {
+        if (count != null) {
             MetaStat(
                 icon = PlazaIcons.ModeComment,
-                value = it.toString(),
-                contentDescription = stringResource(Res.string.post_reply_count, it),
+                value = count.toString(),
+                contentDescription = stringResource(Res.string.post_reply_count, count),
             )
         }
-        if (post.newCommentCount > 0) NewReplyBadge(post.newCommentCount)
+        NewReplyBadge(post.newCommentCount)
     }
 }
 

@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -81,6 +82,7 @@ import androidx.paging.LoadState
 import androidx.paging.PagingData
 import androidx.paging.compose.LazyPagingItems
 import androidx.paging.compose.collectAsLazyPagingItems
+import androidx.paging.compose.itemContentType
 import androidx.paging.compose.itemKey
 import io.github.nodyssey.core.ActiveSite
 import io.github.nodyssey.core.NodeSeekSite
@@ -325,11 +327,11 @@ fun PostListScreen(
     val directionThresholdPx = with(LocalDensity.current) { NavigationDirectionThreshold.toPx() }
     val currentOnNavigationBarHiddenChanged by
         rememberUpdatedState(onNavigationBarHiddenChanged)
-    var navigationBarHidden by remember { mutableStateOf(false) }
+    val navigationBarHiddenState = remember { mutableStateOf(false) }
     val navigationBarScrollConnection =
         remember(directionThresholdPx) {
             NavigationBarScrollConnection(directionThresholdPx) { hidden ->
-                navigationBarHidden = hidden
+                navigationBarHiddenState.value = hidden
                 currentOnNavigationBarHiddenChanged(hidden)
             }
         }
@@ -489,24 +491,28 @@ fun PostListScreen(
      */
     var showPageSheet by remember { mutableStateOf(false) }
     val showPageBar = state.pageBarEnabled && state.totalPages > 1 && posts.itemCount > 0
+    // Only the row actually clicked / returning from a thread needs the four shared-element
+    // modifiers; attaching them to every scrolling row registers ~40 active SharedBounds nodes
+    // per screenful and adds heavy lookahead/layout overhead during fast flings.
+    var transitionPostId by rememberSaveable { mutableStateOf<Long?>(null) }
 
     /*
      * The page the reader is looking at, which on an appending list is not the page most recently
      * fetched. Held rather than derived because a row can be a placeholder: outside the loaded window
      * there is no page to read off, and the last real answer beats a guess.
      */
-    var visiblePage by remember { mutableIntStateOf(state.startPage) }
+    val visiblePageState = remember { mutableIntStateOf(state.startPage) }
     LaunchedEffect(posts, listState, state.startPage) {
         // A jump names its destination before the rows arrive, which is the one moment the reader is
         // watching the bar for confirmation that the tap landed.
-        visiblePage = state.startPage
+        visiblePageState.intValue = state.startPage
         snapshotFlow { listState.firstVisibleItemIndex to posts.itemCount }
             .collect { (index, count) ->
                 if (index >= count) return@collect
                 // Rows from before the jump are still on screen while the replacement loads. The
                 // window can never begin before the page it was sent to, so anything earlier than
                 // that is a leftover rather than an answer.
-                posts.peek(index)?.page?.takeIf { it >= state.startPage }?.let { visiblePage = it }
+                posts.peek(index)?.page?.takeIf { it >= state.startPage }?.let { visiblePageState.intValue = it }
             }
     }
 
@@ -569,22 +575,11 @@ fun PostListScreen(
                     onAccountClick = onAccountClick,
                     scrollBehavior = topBarScrollBehavior,
                 )
-                BoardStrip(
+                BoardStripHost(
+                    pagerState = pagerState,
                     boards = state.boards,
                     parkedBoards = state.parkedBoards,
                     selectedSlug = state.categorySlug,
-                    // The pill follows the finger: the page the pager is heading for, which moves on
-                    // once a drag has gone a short way towards it (the pager's positional threshold,
-                    // not halfway) and is the destination at once for a tap. The selection itself
-                    // only lands when the swipe settles — see above — and the strip waiting for it
-                    // lit the new pill a beat after the page had arrived. 综合 is a page whose slug
-                    // is null, so only a page that does not exist falls back to the selection.
-                    highlightedSlug =
-                    if (pagerState.targetPage in boards.indices) {
-                        boards[pagerState.targetPage].slug
-                    } else {
-                        state.categorySlug
-                    },
                     onBoardClick = onBoardClick,
                     onArrangementChange = onArrangementChange,
                 )
@@ -602,7 +597,7 @@ fun PostListScreen(
                     text = stringResource(Res.string.action_create_post),
                     icon = Icons.Default.Edit,
                     onClick = onCreatePost,
-                    expanded = !navigationBarHidden,
+                    expanded = !navigationBarHiddenState.value,
                 )
             }
         },
@@ -627,7 +622,11 @@ fun PostListScreen(
                     board = board,
                     posts = postsFor(board.slug),
                     listState = feedStates.listState(board.slug, state.sort),
-                    onPostClick = onPostClick,
+                    transitionPostId = transitionPostId,
+                    onPostClick = { post ->
+                        transitionPostId = post.summary.postId
+                        onPostClick(post)
+                    },
                     onSignInClick = onSignInClick,
                     onRecoverInBrowser = onRecoverInBrowser,
                     onBrowseElsewhere = { onBoardClick(null) },
@@ -643,11 +642,11 @@ fun PostListScreen(
                     // scroll connection of the toolbar's own: two of them reading the same gesture
                     // would disagree at the threshold and the bar would collapse out of step with
                     // the navigation bar it sits above.
-                    expanded = !navigationBarHidden || showPageSheet,
-                    page = visiblePage,
+                    expanded = { !navigationBarHiddenState.value || showPageSheet },
+                    page = { visiblePageState.intValue },
                     totalPages = state.totalPages,
-                    onPrevious = { goToPage((visiblePage - 1).coerceAtLeast(1)) },
-                    onNext = { goToPage((visiblePage + 1).coerceAtMost(state.totalPages)) },
+                    onPrevious = { goToPage((visiblePageState.intValue - 1).coerceAtLeast(1)) },
+                    onNext = { goToPage((visiblePageState.intValue + 1).coerceAtMost(state.totalPages)) },
                     onPageClick = { showPageSheet = true },
                     onCreatePost = onCreatePost,
                     modifier = Modifier
@@ -659,6 +658,7 @@ fun PostListScreen(
     }
 
     if (showPageSheet) {
+        val visiblePage = visiblePageState.intValue
         PageJumpSheet(
             page = visiblePage,
             totalPages = state.totalPages,
@@ -700,6 +700,7 @@ private fun BoardFeed(
     board: Board,
     posts: LazyPagingItems<FeedPost>,
     listState: LazyListState,
+    transitionPostId: Long?,
     onPostClick: (FeedPost) -> Unit,
     onSignInClick: () -> Unit,
     onRecoverInBrowser: (String) -> Unit,
@@ -788,6 +789,7 @@ private fun BoardFeed(
                         items(
                             count = posts.itemCount,
                             key = posts.itemKey { it.summary.postId },
+                            contentType = posts.itemContentType { if (it.summary.isPinned) "pinned" else "post" },
                         ) { index ->
                             // Null is a counted row outside the loaded window, not a missing
                             // one. Skipping it would collapse the space it is holding and
@@ -799,18 +801,45 @@ private fun BoardFeed(
                                     PostRow(
                                         post = post,
                                         onClick = { onPostClick(post) },
-                                        sharedWithThread = true,
+                                        sharedWithThread = post.summary.postId == transitionPostId,
                                     )
                             }
                         }
                         if (appendState is LoadState.Loading) {
-                            item(key = "append-spinner") { AppendSpinner() }
+                            item(key = "append-spinner", contentType = "append-spinner") { AppendSpinner() }
                         }
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun BoardStripHost(
+    pagerState: PagerState,
+    boards: List<Board>,
+    parkedBoards: List<Board>,
+    selectedSlug: String?,
+    onBoardClick: (String?) -> Unit,
+    onArrangementChange: (order: List<String>, parked: Set<String>) -> Unit,
+) {
+    // The pill follows the finger: the page the pager is heading for, which moves on
+    // once a drag has gone a short way towards it (the pager's positional threshold,
+    // not halfway) and is the destination at once for a tap. The selection itself
+    // only lands when the swipe settles — see above — and the strip waiting for it
+    // lit the new pill a beat after the page had arrived. 综合 is a page whose slug
+    // is null, so only a page that does not exist falls back to the selection.
+    val targetPage = pagerState.targetPage
+    val highlightedSlug = if (targetPage in boards.indices) boards[targetPage].slug else selectedSlug
+    BoardStrip(
+        boards = boards,
+        parkedBoards = parkedBoards,
+        selectedSlug = selectedSlug,
+        highlightedSlug = highlightedSlug,
+        onBoardClick = onBoardClick,
+        onArrangementChange = onArrangementChange,
+    )
 }
 
 /**
@@ -824,8 +853,8 @@ private fun BoardFeed(
  */
 @Composable
 private fun FeedPageBar(
-    expanded: Boolean,
-    page: Int,
+    expanded: () -> Boolean,
+    page: () -> Int,
     totalPages: Int,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
@@ -833,6 +862,8 @@ private fun FeedPageBar(
     onCreatePost: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val isExpanded = expanded()
+    val currentPage = page()
     Column(
         modifier = modifier.padding(Spacing.lg),
         horizontalAlignment = Alignment.End,
@@ -841,8 +872,8 @@ private fun FeedPageBar(
         verticalArrangement = Arrangement.spacedBy(Spacing.xs),
     ) {
         PageJumpRail(
-            expanded = expanded,
-            page = page,
+            expanded = isExpanded,
+            page = currentPage,
             totalPages = totalPages,
             onPrevious = onPrevious,
             onNext = onNext,
@@ -852,7 +883,7 @@ private fun FeedPageBar(
             text = stringResource(Res.string.action_create_post),
             icon = Icons.Default.Edit,
             onClick = onCreatePost,
-            expanded = expanded,
+            expanded = isExpanded,
         )
     }
 }
@@ -1251,6 +1282,8 @@ internal fun PostRow(
         PinnedRow(summary.title, onClick, modifier)
         return
     }
+    val labelSmall = MaterialTheme.typography.labelSmall
+    val authorStyle = remember(labelSmall) { labelSmall.copy(fontWeight = FontWeight.SemiBold) }
     LayerCard(
         onClick = onClick,
         modifier = modifier.fillMaxWidth(),
@@ -1276,7 +1309,7 @@ internal fun PostRow(
             ) {
                 Text(
                     text = summary.authorName,
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                    style = authorStyle,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -1308,7 +1341,7 @@ internal fun PostRow(
         ) {
             PostReplyStat(post)
             // All the room between the counts, so the name is cut only when it has to be.
-            Box(Modifier.weight(1f)) { LastReply(summary) }
+            LastReply(summary, Modifier.weight(1f))
             summary.viewCount?.let {
                 MetaStat(
                     icon = PlazaIcons.Visibility,
@@ -1328,8 +1361,12 @@ private fun LastReply(
 ) {
     // Drawn without its "ago", which beside a clock glyph says nothing; spoken with it, since
     // TalkBack has no glyph to read "5min" against.
-    val time = summary.lastActiveText ?: return
-    val shown = TimeFormat.withoutAgo(time)
+    val time = summary.lastActiveText
+    if (time == null) {
+        Box(modifier)
+        return
+    }
+    val shown = remember(time) { TimeFormat.withoutAgo(time) }
     val name = summary.lastCommenterName
     val spoken = if (name != null) stringResource(Res.string.post_last_reply_by, name, time) else time
     // Each half wears its own glyph, the way the counts beside them do; the name gives way first
@@ -1343,11 +1380,11 @@ private fun LastReply(
             MetaStat(
                 icon = Icons.Outlined.Person,
                 value = name,
-                contentDescription = name,
+                contentDescription = null,
                 modifier = Modifier.weight(1f, fill = false),
             )
         }
-        MetaStat(icon = PlazaIcons.Schedule, value = shown, contentDescription = time)
+        MetaStat(icon = PlazaIcons.Schedule, value = shown, contentDescription = null)
     }
 }
 
@@ -1427,19 +1464,19 @@ private inline fun Modifier.thenIf(
  * A spinner tells the user to wait; a skeleton with the right shape tells them what is coming and
  * measurably feels faster for a list whose structure never varies.
  */
+private val SKELETON_TITLE_WIDTHS = floatArrayOf(0.88f, 0.68f, 0.94f, 0.75f, 0.84f)
+private val SKELETON_META_WIDTHS = floatArrayOf(0.52f, 0.44f, 0.57f, 0.40f, 0.49f)
+
 @Composable
 private fun FeedSkeleton(modifier: Modifier = Modifier) {
-    val widths = listOf(0.88f, 0.68f, 0.94f, 0.75f, 0.84f)
-    val metaWidths = listOf(0.52f, 0.44f, 0.57f, 0.40f, 0.49f)
-
     Column(
         modifier
             .fillMaxSize()
             .padding(horizontal = LayerPageGutter, vertical = Spacing.xs),
         verticalArrangement = Arrangement.spacedBy(LayerCardGap),
     ) {
-        widths.forEachIndexed { index, width ->
-            FeedRowPlaceholder(titleFraction = width, metaFraction = metaWidths[index])
+        SKELETON_TITLE_WIDTHS.forEachIndexed { index, width ->
+            FeedRowPlaceholder(titleFraction = width, metaFraction = SKELETON_META_WIDTHS[index])
         }
     }
 }
@@ -1477,10 +1514,11 @@ internal fun FeedRowPlaceholder(
         // Each bar centred in a line of the title's own height, so the card stands exactly as tall as
         // the two-line card that replaces it.
         val titleLine = with(LocalDensity.current) { postCardTitleStyle().lineHeight.toDp() }
-        listOf(1f, titleFraction).forEach { fraction ->
-            Box(Modifier.height(titleLine), contentAlignment = Alignment.CenterStart) {
-                SkeletonBar(fraction = fraction, height = 15.dp)
-            }
+        Box(Modifier.height(titleLine), contentAlignment = Alignment.CenterStart) {
+            SkeletonBar(fraction = 1f, height = 15.dp)
+        }
+        Box(Modifier.height(titleLine), contentAlignment = Alignment.CenterStart) {
+            SkeletonBar(fraction = titleFraction, height = 15.dp)
         }
         SkeletonBar(fraction = 0.5f, height = 12.dp, modifier = Modifier.padding(vertical = 2.dp))
     }

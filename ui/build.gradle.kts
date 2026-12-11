@@ -198,6 +198,10 @@ compose.resources {
     publicResClass = true
 }
 
+composeCompiler {
+    stabilityConfigurationFiles.add(rootProject.layout.projectDirectory.file("compose-stability.conf"))
+}
+
 // Rendering mode, off by default: an ordinary `testAndroidHostTest` writes no image, and the
 // `assumeTrue` in every `*RenderTest` skips the class outright, so CI never pays for pictures
 // nobody asked for. Asking is explicit:

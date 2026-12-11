@@ -17,11 +17,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import coil3.compose.LocalPlatformContext
+import coil3.request.ImageRequest
+import coil3.size.Scale
 
 /**
  * The avatar shape: a squircle-ish rounded square at 31% — 10dp on a 32dp list avatar, 14dp on the
@@ -47,24 +51,8 @@ fun UserAvatar(
     shape: Shape = AvatarShape,
     fontSize: TextUnit = (size.value * 0.42f).sp,
 ) {
-    val fallback: @Composable (Modifier) -> Unit = { avatarModifier ->
-        Box(
-            modifier = avatarModifier
-                .clip(shape)
-                .background(colorForName(name)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = name.take(1).uppercase(),
-                color = Color.White,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = fontSize,
-            )
-        }
-    }
-
     if (url == null || name.isEmpty()) {
-        fallback(modifier.size(size))
+        AvatarFallback(name = name, shape = shape, fontSize = fontSize, modifier = modifier.size(size))
         return
     }
 
@@ -76,19 +64,51 @@ fun UserAvatar(
     // 404 flips `failed` to draw the initial — the same `onError` fallback the rest of the app uses.
     var failed by remember(url) { mutableStateOf(false) }
     if (failed) {
-        fallback(modifier.size(size))
+        AvatarFallback(name = name, shape = shape, fontSize = fontSize, modifier = modifier.size(size))
         return
     }
+    val context = LocalPlatformContext.current
+    val pixels = with(LocalDensity.current) { size.roundToPx() }
+    val request = remember(context, url, pixels) {
+        ImageRequest
+            .Builder(context)
+            .data(url)
+            .size(pixels)
+            .scale(Scale.FILL)
+            .build()
+    }
     AsyncImage(
-        model = url,
+        model = request,
         contentDescription = null,
         contentScale = ContentScale.Crop,
-        onError = { failed = true },
+        onError = remember(url) { { failed = true } },
         modifier = modifier
             .size(size)
             .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceVariant),
     )
+}
+
+@Composable
+private fun AvatarFallback(
+    name: String,
+    shape: Shape,
+    fontSize: TextUnit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .background(colorForName(name)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = name.take(1).uppercase(),
+            color = Color.White,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = fontSize,
+        )
+    }
 }
 
 private val AVATAR_COLORS = listOf(

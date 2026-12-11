@@ -13,6 +13,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -70,9 +71,11 @@ fun MetaText(
     modifier: Modifier = Modifier,
     singleLine: Boolean = false,
 ) {
+    val labelSmall = MaterialTheme.typography.labelSmall
+    val style = remember(labelSmall) { labelSmall.copy(fontFeatureSettings = TABULAR_FIGURES) }
     Text(
         text = text,
-        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = TABULAR_FIGURES),
+        style = style,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         maxLines = if (singleLine) 1 else Int.MAX_VALUE,
         overflow = if (singleLine) TextOverflow.Ellipsis else TextOverflow.Clip,
@@ -93,18 +96,27 @@ fun MetaText(
  * grows with the number beside it under either — rather than shrinking into it as the type does.
  *
  * The whole pair carries one [contentDescription] and clears what is under it, so a screen reader
- * says "12 回复" once instead of announcing a bare number next to a nameless glyph.
+ * says "12 回复" once instead of announcing a bare number next to a nameless glyph. Pass null when
+ * an enclosing container already owns the merged description via `clearAndSetSemantics`.
  */
 @Composable
 fun MetaStat(
     icon: ImageVector,
     value: String,
-    contentDescription: String,
+    contentDescription: String?,
     modifier: Modifier = Modifier,
 ) {
     val iconSize = textScaledSize(META_STAT_ICON_SIZE)
+    val labelSmall = MaterialTheme.typography.labelSmall
+    val style = remember(labelSmall) { labelSmall.copy(fontFeatureSettings = TABULAR_FIGURES) }
+    val rowModifier =
+        if (contentDescription != null) {
+            modifier.clearAndSetSemantics { this.contentDescription = contentDescription }
+        } else {
+            modifier
+        }
     Row(
-        modifier = modifier.clearAndSetSemantics { this.contentDescription = contentDescription },
+        modifier = rowModifier,
         horizontalArrangement = Arrangement.spacedBy(3.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -116,7 +128,7 @@ fun MetaStat(
         )
         Text(
             text = value,
-            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = TABULAR_FIGURES),
+            style = style,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

@@ -184,3 +184,7 @@ compose.resources {
     // which puts a package called `generated` in the middle of an import that a person reads.
     packageOfResClass = "io.github.plaza.designsys.resources"
 }
+
+composeCompiler {
+    stabilityConfigurationFiles.add(rootProject.layout.projectDirectory.file("compose-stability.conf"))
+}

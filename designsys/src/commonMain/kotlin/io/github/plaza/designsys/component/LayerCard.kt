@@ -1,6 +1,5 @@
 package io.github.plaza.designsys.component
 
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -8,9 +7,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shape
@@ -44,9 +42,10 @@ val LayerPageGutter = 8.dp
  * One card on the page — see [io.github.plaza.designsys.theme.PlazaLayers] for why content is drawn
  * this way.
  *
- * A Material [Card] underneath rather than a `Box` with a background, so the press ripple, the click
- * semantics and the shape clip are Material's. The shadow goes through [cardShadow] rather than the
- * card's own `elevation` so it respects [PlazaLayers.shadows] and uses the page's shadow ink.
+ * A Material [Surface] underneath rather than a `Box` with a background, so the press ripple, the
+ * click semantics and the shape clip are Material's, without `Card`'s redundant outer `Column`.
+ * The shadow goes through [cardShadow] rather than elevation so it respects [PlazaLayers.shadows]
+ * and uses the page's shadow ink.
  */
 @Composable
 fun LayerCard(
@@ -58,10 +57,9 @@ fun LayerCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val layers = LocalPlazaLayers.current
-    val colors = CardDefaults.cardColors(containerColor = layers.card)
     val border = layers.cardBorderStroke
     val shadowed = modifier.cardShadow(shape, layers.shadows)
-    val body: @Composable ColumnScope.() -> Unit = {
+    val body: @Composable () -> Unit = {
         Column(
             modifier = Modifier.fillMaxWidth().padding(contentPadding),
             verticalArrangement = verticalArrangement,
@@ -69,9 +67,22 @@ fun LayerCard(
         )
     }
     if (onClick != null) {
-        Card(onClick = onClick, modifier = shadowed, shape = shape, colors = colors, border = border, content = body)
+        Surface(
+            onClick = onClick,
+            modifier = shadowed,
+            shape = shape,
+            color = layers.card,
+            border = border,
+            content = body,
+        )
     } else {
-        Card(modifier = shadowed, shape = shape, colors = colors, border = border, content = body)
+        Surface(
+            modifier = shadowed,
+            shape = shape,
+            color = layers.card,
+            border = border,
+            content = body,
+        )
     }
 }
 

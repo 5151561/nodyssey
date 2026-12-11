@@ -1,5 +1,6 @@
 package io.github.nodyssey.ui.postlist
 
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -343,6 +344,7 @@ data class HomeAccount(
  * Row data, loading and error state deliberately do not appear here — they belong to the paging
  * stream. Mirroring them in would recreate the second copy phase two removed.
  */
+@Immutable
 data class PostListUiState(
     /** Null while signed out, or until 我的 has loaded the profile once. */
     val account: HomeAccount? = null,

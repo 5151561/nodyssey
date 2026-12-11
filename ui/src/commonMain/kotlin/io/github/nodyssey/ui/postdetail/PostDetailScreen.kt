@@ -233,6 +233,7 @@ import io.github.plaza.designsys.theme.TABULAR_FIGURES
 import io.github.plaza.designsys.theme.asSignature
 import io.github.plaza.designsys.theme.cardBorderStroke
 import io.github.plaza.designsys.theme.readableWidth
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -457,62 +458,76 @@ fun PostDetailScreen(
     // its own, and against the card it put the title in the bar while its second line was still in
     // plain view below. The constant is only the first frame's answer.
     var collapsedTitleThreshold by remember { mutableIntStateOf(with(density) { 72.dp.roundToPx() }) }
-    val showCollapsedTitle by remember {
-        derivedStateOf {
-            listState.firstVisibleItemIndex > 0 ||
-                listState.firstVisibleItemScrollOffset > collapsedTitleThreshold
-        }
-    }
+    // The state as it is *now*, for scroll observers and waits: `state` is this composition's value
+    // and a coroutine or long-lived derived state holding it would never see updates.
+    val latestState by rememberUpdatedState(state)
+    val latestOnLoadMore by rememberUpdatedState(onLoadMore)
+    val latestOnReadingPositionChange by rememberUpdatedState(onReadingPositionChange)
 
-    val shouldLoadMore by remember {
-        derivedStateOf {
-            val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-            lastVisible >= listState.layoutInfo.totalItemsCount - 4
+    val showCollapsedTitleState =
+        remember(listState) {
+            derivedStateOf {
+                listState.firstVisibleItemIndex > 0 ||
+                    listState.firstVisibleItemScrollOffset > collapsedTitleThreshold
+            }
         }
-    }
-    // `canScrollBackward` is the predicate itself, already maintained by LazyListState as plain
-    // state — no derivedStateOf and no per-frame read of the two scroll fields.
-    val atListTop = !listState.canScrollBackward
-    LaunchedEffect(shouldLoadMore, state.comments.size) {
-        if (shouldLoadMore) onLoadMore()
+
+    LaunchedEffect(listState) {
+        snapshotFlow {
+            val layoutInfo = listState.layoutInfo
+            val lastVisible = layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            val nearEnd = lastVisible >= layoutInfo.totalItemsCount - 4
+            nearEnd to latestState.comments.size
+        }
+            .distinctUntilChanged()
+            .collect { (nearEnd, _) ->
+                if (nearEnd) latestOnLoadMore()
+            }
     }
 
     // The page the reader is looking at, not the furthest page fetched. Pages already in the list
     // are navigated by scrolling; only pages outside the loaded slice involve the network.
-    val visiblePage by remember(state.commentPages, state.body != null, state.firstLoadedPage) {
-        derivedStateOf {
-            val commentIndex = listState.firstVisibleItemIndex - state.headerItemCount
-            if (commentIndex < 0) {
-                state.firstLoadedPage
-            } else {
-                state.commentPages.getOrNull(commentIndex)
-                    ?: state.commentPages.lastOrNull()
-                    ?: state.firstLoadedPage
+    val visiblePageState =
+        remember(listState) {
+            derivedStateOf {
+                val current = latestState
+                val commentIndex = listState.firstVisibleItemIndex - current.headerItemCount
+                if (commentIndex < 0) {
+                    current.firstLoadedPage
+                } else {
+                    current.commentPages.getOrNull(commentIndex)
+                        ?: current.commentPages.lastOrNull()
+                        ?: current.firstLoadedPage
+                }
             }
         }
-    }
 
-    // The topmost floor on screen, which is what makes a return exact rather than page-accurate. Null
-    // above the first comment — the title and the opening post belong to no page's floors.
-    val visibleFloor by remember(state.comments, state.body != null) {
-        derivedStateOf {
-            state.comments
-                .getOrNull(listState.firstVisibleItemIndex - state.headerItemCount)
-                ?.floor
-        }
-    }
     // Two gates, both against overwriting a real read's place with a visit that never happened. There
     // has to be a thread to be positioned in — an empty screen mid-fetch reports page 1 — and the
     // reader has to have got somewhere: every thread parks at its top on open, so opening one and
     // backing straight out would otherwise reset it to page 1.
-    val positionWorthRecording = state.hasContent && (visiblePage > 1 || !atListTop)
-    LaunchedEffect(visiblePage, visibleFloor, positionWorthRecording) {
-        if (positionWorthRecording) onReadingPositionChange(visiblePage, visibleFloor)
+    // Observed in snapshotFlow rather than read in composition so scrolling past each floor never
+    // recomposes the screen.
+    LaunchedEffect(listState) {
+        snapshotFlow {
+            val current = latestState
+            val page = visiblePageState.value
+            val worthRecording = current.hasContent && (page > 1 || listState.canScrollBackward)
+            if (!worthRecording) {
+                null
+            } else {
+                val floor =
+                    current.comments
+                        .getOrNull(listState.firstVisibleItemIndex - current.headerItemCount)
+                        ?.floor
+                page to floor
+            }
+        }
+            .distinctUntilChanged()
+            .collect { position ->
+                if (position != null) latestOnReadingPositionChange(position.first, position.second)
+            }
     }
-
-    // The state as it is *now*, for the waits below: `state` is this composition's value and a
-    // coroutine holding it would never see the floors it is waiting for.
-    val latestState by rememberUpdatedState(state)
 
     /** Set while 到最新 is waiting for the last page it just asked for. */
     var pendingBottom by remember { mutableStateOf(false) }
@@ -529,18 +544,19 @@ fun PostDetailScreen(
      */
     fun goToPage(target: Int) {
         scope.launch {
-            val index = state.firstIndexOfPage(target)
-            if (index != null && target in state.firstLoadedPage..state.lastLoadedPage) {
+            val current = latestState
+            val index = current.firstIndexOfPage(target)
+            if (index != null && target in current.firstLoadedPage..current.lastLoadedPage) {
                 listState.animateScrollToItem(index)
                 return@launch
             }
-            val adjoins = target == state.lastLoadedPage + 1 || target == state.firstLoadedPage - 1
-            if (adjoins && target in 1..state.totalPages) {
+            val adjoins = target == current.lastLoadedPage + 1 || target == current.firstLoadedPage - 1
+            if (adjoins && target in 1..current.totalPages) {
                 // Asked for first, then walked to: the fetch and the scroll to the end the new floors
                 // will join are the same half-second, and ordering them the other way spends the
                 // animation before the request has left.
                 onExtendToPage(target)
-                listState.animateScrollToItem(if (target > state.lastLoadedPage) state.lastItemIndex else 0)
+                listState.animateScrollToItem(if (target > current.lastLoadedPage) current.lastItemIndex else 0)
                 val arrived =
                     withTimeoutOrNull(PAGE_WAIT_MILLIS) {
                         snapshotFlow {
@@ -566,9 +582,10 @@ fun PostDetailScreen(
      * scroll waits for the emission that carries them.
      */
     fun goToLatest() {
-        val last = state.totalPages.coerceAtLeast(1)
-        if (last in state.firstLoadedPage..state.lastLoadedPage) {
-            scope.launch { listState.animateScrollToItem(state.lastItemIndex) }
+        val current = latestState
+        val last = current.totalPages.coerceAtLeast(1)
+        if (last in current.firstLoadedPage..current.lastLoadedPage) {
+            scope.launch { listState.animateScrollToItem(current.lastItemIndex) }
         } else {
             pendingBottom = true
             onLoadPage(last)
@@ -630,35 +647,78 @@ fun PostDetailScreen(
      * deliberately does not: reaching the end is where the reader is *reading*, and a bar that
      * unfolds itself there is furniture arriving over the last floor rather than a control asked for.
      */
-    val toolbarExpanded =
-        pageToolbarExpanded ||
-            atListTop ||
-            state.error != null ||
-            showPageSheet
+    val toolbarExpandedState =
+        remember(listState) {
+            derivedStateOf {
+                pageToolbarExpanded ||
+                    !listState.canScrollBackward ||
+                    latestState.error != null ||
+                    showPageSheet
+            }
+        }
 
     /**
      * One mark on one floor, from wherever it was asked for — the floor's own row, or a tile of its
      * 1c panel. Both go through the same gates, so neither can spend what the other would have asked
      * about first.
      */
-    val reactTo: (PostContent, ReactionAction) -> Unit = { content, action ->
-        val commentId = content.commentId
-        when {
-            // Same rule as the editor: the account has to exist before the action, not after a
-            // rejection that also spent the tap.
-            !state.isSignedIn -> onSignIn()
+    val latestOnSignIn by rememberUpdatedState(onSignIn)
+    val latestOnReact by rememberUpdatedState(onReact)
+    val latestOnLoadFreeChickenLegs by rememberUpdatedState(onLoadFreeChickenLegs)
+    val latestOnJumpToFloor by rememberUpdatedState(onJumpToFloor)
+    val latestOnEdit by rememberUpdatedState(onEdit)
+    val latestOnCollect by rememberUpdatedState(onCollect)
+    val reactTo: (PostContent, ReactionAction) -> Unit =
+        remember {
+            { content, action ->
+                val commentId = content.commentId
+                when {
+                    // Same rule as the editor: the account has to exist before the action, not after a
+                    // rejection that also spent the tap.
+                    !latestState.isSignedIn -> latestOnSignIn()
 
-            commentId == null -> Unit
+                    commentId == null -> Unit
 
-            // 点赞 costs nothing and the site does not confirm it either.
-            action == ReactionAction.Upvote -> onReact(commentId, action)
+                    // 点赞 costs nothing and the site does not confirm it either.
+                    action == ReactionAction.Upvote -> latestOnReact(commentId, action)
 
-            else -> {
-                confirmTarget = ReactionConfirm(content, commentId, action)
-                if (action == ReactionAction.ChickenLeg) onLoadFreeChickenLegs()
+                    else -> {
+                        confirmTarget = ReactionConfirm(content, commentId, action)
+                        if (action == ReactionAction.ChickenLeg) latestOnLoadFreeChickenLegs()
+                    }
+                }
             }
         }
-    }
+    val handleJumpToFloor: (String) -> Unit =
+        remember(listState, scope) {
+            { floor ->
+                // A quote can point anywhere in the thread, including pages nobody
+                // has opened. Scroll when it is here, fetch its page when it is not.
+                val index = latestState.indexOfFloor(floor)
+                if (index != null) {
+                    scope.launch { listState.animateScrollToItem(index) }
+                } else {
+                    latestOnJumpToFloor(floor)
+                }
+            }
+        }
+    val handleOpenFloorActions: (FloorActions) -> Unit = remember { { floorActions = it } }
+    val handleEditFloor: (PostEditTarget) -> Unit =
+        remember {
+            { target ->
+                // Same gate as everything else that writes: an expired session is
+                // discovered before the editor opens, not after a save is refused.
+                if (latestState.isSignedIn) latestOnEdit(target) else latestOnSignIn()
+            }
+        }
+    val handleCollect: () -> Unit =
+        remember {
+            // Same gate as the editor and the marks: the account has to exist before
+            // the action, not after a rejection that also spent the tap.
+            { if (latestState.isSignedIn) latestOnCollect() else latestOnSignIn() }
+        }
+    val handleTitleBottom: (Int) -> Unit = remember { { collapsedTitleThreshold = it } }
+    val reportOrigin = remember(state.postId, state.title) { ReportOrigin(state.postId, state.title) }
 
     val imageActions = rememberImageActionsState()
     ImageActionsSheet(imageActions, snackbarHostState)
@@ -669,12 +729,12 @@ fun PostDetailScreen(
         topBar = {
             DetailTopBar(
                 title = state.title,
-                showTitle = showCollapsedTitle,
+                showTitle = { showCollapsedTitleState.value },
                 onTitleClick = openOriginalPost,
                 postUrl = postUrl,
                 onBack = onBack,
                 onOpenInBrowser = { onOpenBrowser(postUrl) },
-                onRefresh = { onRefreshPage(visiblePage) },
+                onRefresh = { onRefreshPage(visiblePageState.value) },
                 showBackButton = showBackButton,
                 tracked = state.tracked,
                 onToggleTrack = onToggleTrack,
@@ -756,50 +816,36 @@ fun PostDetailScreen(
                             // Which thread a report on these floors came from, for 测评对比's basket;
                             // each floor adds its own number on top. See [LocalReportOrigin].
                             CompositionLocalProvider(
-                                LocalReportOrigin provides ReportOrigin(state.postId, state.title),
+                                LocalReportOrigin provides reportOrigin,
                                 // 1a: a long press on a picture in any floor opens the sheet above.
                                 LocalImageActions provides imageActions.open,
                             ) {
-                                ThreadList(
-                                    state = state,
-                                    listState = listState,
-                                    bottomRoom = bottomActionsHeight,
-                                    onOpenOriginalPost = openOriginalPost,
-                                    onOpenBrowser = onLinkClick,
-                                    onImageClick = onImageClick,
-                                    onJumpToFloor = { floor ->
-                                        // A quote can point anywhere in the thread, including pages nobody
-                                        // has opened. Scroll when it is here, fetch its page when it is not.
-                                        val index = state.indexOfFloor(floor)
-                                        if (index != null) {
-                                            scope.launch { listState.animateScrollToItem(index) }
-                                        } else {
-                                            onJumpToFloor(floor)
-                                        }
-                                    },
-                                    onReact = reactTo,
-                                    onOpenFloorActions = { floorActions = it },
-                                    onReplyToFloor = onReply,
-                                    onQuoteFloor = onQuote,
-                                    onEditFloor = { target ->
-                                        // Same gate as everything else that writes: an expired session is
-                                        // discovered before the editor opens, not after a save is refused.
-                                        if (state.isSignedIn) onEdit(target) else onSignIn()
-                                    },
-                                    onAuthorClick = onAuthorClick,
-                                    // Same gate as the editor and the marks: the account has to exist before
-                                    // the action, not after a rejection that also spent the tap.
-                                    onCollect = { if (state.isSignedIn) onCollect() else onSignIn() },
-                                    voteContent = voteContent,
-                                    stardustContent = stardustContent,
-                                    onTitleBottom = { collapsedTitleThreshold = it },
-                                    modifier =
-                                    Modifier.floatingToolbarVerticalNestedScroll(
-                                        expanded = toolbarExpanded,
-                                        onExpand = { pageToolbarExpanded = true },
-                                        onCollapse = { pageToolbarExpanded = false },
-                                    ),
-                                )
+                                ToolbarScrollHost(
+                                    expanded = { toolbarExpandedState.value },
+                                    onExpand = { pageToolbarExpanded = true },
+                                    onCollapse = { pageToolbarExpanded = false },
+                                ) { scrollModifier ->
+                                    ThreadList(
+                                        state = state,
+                                        listState = listState,
+                                        bottomRoom = bottomActionsHeight,
+                                        onOpenOriginalPost = openOriginalPost,
+                                        onOpenBrowser = onLinkClick,
+                                        onImageClick = onImageClick,
+                                        onJumpToFloor = handleJumpToFloor,
+                                        onReact = reactTo,
+                                        onOpenFloorActions = handleOpenFloorActions,
+                                        onReplyToFloor = onReply,
+                                        onQuoteFloor = onQuote,
+                                        onEditFloor = handleEditFloor,
+                                        onAuthorClick = onAuthorClick,
+                                        onCollect = handleCollect,
+                                        voteContent = voteContent,
+                                        stardustContent = stardustContent,
+                                        onTitleBottom = handleTitleBottom,
+                                        modifier = scrollModifier,
+                                    )
+                                }
                             }
                         }
                     }
@@ -817,11 +863,11 @@ fun PostDetailScreen(
 
             if (state.hasContent && !replyOpen) {
                 DetailBottomActions(
-                    toolbarExpanded = toolbarExpanded,
-                    page = visiblePage,
+                    toolbarExpanded = { toolbarExpandedState.value },
+                    page = { visiblePageState.value },
                     totalPages = state.totalPages,
-                    onPrevious = { goToPage((visiblePage - 1).coerceAtLeast(1)) },
-                    onNext = { goToPage((visiblePage + 1).coerceAtMost(state.totalPages)) },
+                    onPrevious = { page -> goToPage((page - 1).coerceAtLeast(1)) },
+                    onNext = { page -> goToPage((page + 1).coerceAtMost(latestState.totalPages)) },
                     onPageClick = { showPageSheet = true },
                     onReply = { onReply(null) },
                     modifier = Modifier
@@ -913,6 +959,7 @@ fun PostDetailScreen(
     }
 
     if (showPageSheet) {
+        val currentPage = visiblePageState.value
         val loadedFloors = state.comments.size + if (state.body != null) 1 else 0
         // "上次阅读" is the place a previous visit left behind when there is one, and otherwise the
         // far end of this session's own reading. Both are "where I had got to"; only the first
@@ -920,7 +967,7 @@ fun PostDetailScreen(
         // has been scrolled.
         val resume = state.resumePosition
         PageJumpSheet(
-            page = visiblePage,
+            page = currentPage,
             totalPages = state.totalPages,
             note = stringResource(Res.string.post_page_progress, loadedFloors),
             onDismiss = { showPageSheet = false },
@@ -933,7 +980,7 @@ fun PostDetailScreen(
             resume =
             (resume?.page ?: state.lastLoadedPage)
                 .coerceIn(1, state.totalPages.coerceAtLeast(1))
-                .takeIf { it != visiblePage }
+                .takeIf { it != currentPage }
                 ?.let { target ->
                     JumpDestination(
                         label = stringResource(Res.string.page_jump_resume_title),
@@ -971,16 +1018,34 @@ fun PostDetailScreen(
 }
 
 @Composable
+private fun ToolbarScrollHost(
+    expanded: () -> Boolean,
+    onExpand: () -> Unit,
+    onCollapse: () -> Unit,
+    content: @Composable (Modifier) -> Unit,
+) {
+    content(
+        Modifier.floatingToolbarVerticalNestedScroll(
+            expanded = expanded(),
+            onExpand = onExpand,
+            onCollapse = onCollapse,
+        ),
+    )
+}
+
+@Composable
 private fun DetailBottomActions(
-    toolbarExpanded: Boolean,
-    page: Int,
+    toolbarExpanded: () -> Boolean,
+    page: () -> Int,
     totalPages: Int,
-    onPrevious: () -> Unit,
-    onNext: () -> Unit,
+    onPrevious: (Int) -> Unit,
+    onNext: (Int) -> Unit,
     onPageClick: () -> Unit,
     onReply: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val expanded = toolbarExpanded()
+    val currentPage = page()
     Column(
         modifier = modifier.padding(Spacing.lg),
         horizontalAlignment = Alignment.End,
@@ -989,11 +1054,11 @@ private fun DetailBottomActions(
         verticalArrangement = Arrangement.spacedBy(Spacing.xs),
     ) {
         PageJumpRail(
-            expanded = toolbarExpanded,
-            page = page,
+            expanded = expanded,
+            page = currentPage,
             totalPages = totalPages,
-            onPrevious = onPrevious,
-            onNext = onNext,
+            onPrevious = { onPrevious(currentPage) },
+            onNext = { onNext(currentPage) },
             onPageClick = onPageClick,
         )
         // The screen's own FAB rather than the toolbar's: 回复 is the one action here that must stay
@@ -1003,7 +1068,7 @@ private fun DetailBottomActions(
             text = stringResource(Res.string.post_reply_action),
             icon = PlazaIcons.Reply,
             onClick = onReply,
-            expanded = toolbarExpanded,
+            expanded = expanded,
         )
     }
 }
@@ -1012,7 +1077,7 @@ private fun DetailBottomActions(
 @Composable
 private fun DetailTopBar(
     title: String,
-    showTitle: Boolean,
+    showTitle: () -> Boolean,
     /** Jumps to the opening post, for the reads that start on a page without one. Null when there is nothing to jump to. */
     onTitleClick: (() -> Unit)?,
     postUrl: String,
@@ -1036,9 +1101,10 @@ private fun DetailTopBar(
             // Clickable only while the bar is actually showing the title: the collapsed bar is where
             // a reader deep in someone else's page 7 meets the title at all, and an invisible tap
             // target over an empty bar is worse than no affordance.
-            val jump = onTitleClick?.takeIf { showTitle }
+            val visible = showTitle()
+            val jump = onTitleClick?.takeIf { visible }
             Text(
-                text = if (showTitle) title else "",
+                text = if (visible) title else "",
                 style = MaterialTheme.typography.titleSmall,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -1203,7 +1269,7 @@ private fun ThreadList(
          * post became a card, because a card cannot be split across two items without a seam where
          * one item's shadow falls over the other's paint.
          */
-        item(key = "body") {
+        item(key = "body", contentType = "body") {
             val body = state.body
             // The opening post is always on page 1, wherever the reader currently is.
             val onEdit = body?.commentId
@@ -1249,17 +1315,20 @@ private fun ThreadList(
         }
 
         if (state.hasContent) {
-            item(key = "comments-header") {
+            item(key = "comments-header", contentType = "comments-header") {
                 CommentsHeader(count = state.comments.size)
             }
         } else {
             // "共 0 条回复" would be a claim, and nobody has counted yet.
-            item(key = "comments-skeleton") { CommentSkeletons() }
+            item(key = "comments-skeleton", contentType = "comments-skeleton") { CommentSkeletons() }
         }
 
         itemsIndexed(
             items = state.comments,
             key = { index, comment -> comment.commentId ?: -index.toLong() - 1 },
+            contentType = { _, comment ->
+                if (comment.isBlocked && !state.showBlockedContent) "comment-blocked" else "comment"
+            },
         ) { index, comment ->
             // The site page this floor came from, which is the only page whose `__config__` carries
             // its Markdown. Read from the index rather than derived from the floor number: the list
@@ -1304,7 +1373,7 @@ private fun ThreadList(
         }
 
         if (state.isAppending) {
-            item(key = "appending") { AppendSpinner() }
+            item(key = "appending", contentType = "appending") { AppendSpinner() }
         }
     }
 }
@@ -2030,7 +2099,7 @@ private fun OpeningPostActions(
         itemVerticalAlignment = Alignment.CenterVertically,
     ) {
         val feedLabel = stringResource(Res.string.post_reaction_feed)
-        listOf(ReactionAction.Upvote, ReactionAction.ChickenLeg).forEach { action ->
+        PRIMARY_REACTIONS.forEach { action ->
             val count = reactions?.countOf(action)
             ReactionPill(
                 action = action,
@@ -2162,7 +2231,7 @@ private fun CommentFoot(
             .offset(x = -FootButtonInset),
         itemVerticalAlignment = Alignment.CenterVertically,
     ) {
-        listOf(ReactionAction.Upvote, ReactionAction.ChickenLeg).forEach { action ->
+        PRIMARY_REACTIONS.forEach { action ->
             QuietReaction(
                 icon = action.icon(),
                 label = action.labelRes(),
@@ -2256,6 +2325,8 @@ private val FootButtonPadding = PaddingValues(horizontal = FootButtonInset)
 @Composable
 private fun footLabelStyle(): TextStyle =
     MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium, fontFeatureSettings = TABULAR_FIGURES)
+
+private val PRIMARY_REACTIONS = listOf(ReactionAction.Upvote, ReactionAction.ChickenLeg)
 
 private val ReactionPillHeight = 30.dp
 
@@ -2690,8 +2761,9 @@ private fun FloorTimeLine(
         horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
     ) {
         // Drawn without its "ago", spoken with it: read aloud, a bare "5min" is not a time.
-        content.createdAtText?.let {
-            MetaText(TimeFormat.withoutAgo(it), Modifier.semantics { contentDescription = it })
+        content.createdAtText?.let { raw ->
+            val shown = remember(raw) { TimeFormat.withoutAgo(raw) }
+            MetaText(shown, Modifier.semantics { contentDescription = raw })
         }
         if (content.isEdited) {
             if (content.createdAtText != null) MetaText("·")
@@ -2709,7 +2781,8 @@ private fun FloorTimeLine(
 @Composable
 private fun EditedMarker(content: PostContent) {
     val plain = stringResource(Res.string.post_edited)
-    val label = content.editedAtText?.let { stringResource(Res.string.post_edited_at, TimeFormat.withoutAgo(it)) } ?: plain
+    val editedAt = remember(content.editedAtText) { content.editedAtText?.let(TimeFormat::withoutAgo) }
+    val label = editedAt?.let { stringResource(Res.string.post_edited_at, it) } ?: plain
     // The absolute stamp is the accessible name where the page gave one — a relative label read
     // aloud out of context ("5min ago", from a screen opened ten minutes back) dates itself.
     // Without one, the relative label is spoken whole — "ago" and all, which only the drawn one drops.
@@ -2717,6 +2790,11 @@ private fun EditedMarker(content: PostContent) {
         (content.editedAtTitle ?: content.editedAtText)?.let { stringResource(Res.string.post_edited_at, it) }
             ?: plain
     val underline = MaterialTheme.colorScheme.outlineVariant
+    val density = LocalDensity.current
+    val dashEffect =
+        remember(density) {
+            with(density) { PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 2.dp.toPx())) }
+        }
     Text(
         text = label,
         style = MaterialTheme.typography.labelSmall,
@@ -2732,7 +2810,7 @@ private fun EditedMarker(content: PostContent) {
                     start = Offset(0f, y),
                     end = Offset(size.width, y),
                     strokeWidth = 1.dp.toPx(),
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 2.dp.toPx())),
+                    pathEffect = dashEffect,
                 )
             },
     )

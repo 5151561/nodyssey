@@ -254,6 +254,21 @@ fun RichContent(
  * Not a flat `spacedBy`: a heading binds to what follows it, so it takes extra air above and sits
  * tight on its section — the asymmetry is what makes chapters visible in a long post.
  */
+private sealed interface BlockUnit {
+    val firstNode: RichNode
+    val lastNode: RichNode
+
+    data class Single(val node: RichNode) : BlockUnit {
+        override val firstNode: RichNode get() = node
+        override val lastNode: RichNode get() = node
+    }
+
+    data class ImageRun(val images: List<RichNode.BlockImage>) : BlockUnit {
+        override val firstNode: RichNode get() = images.first()
+        override val lastNode: RichNode get() = images.last()
+    }
+}
+
 @Composable
 private fun RichBlockColumn(
     nodes: List<RichNode>,
@@ -276,33 +291,46 @@ private fun RichBlockColumn(
     // still takes its own.
     val units =
         remember(nodes) {
-            buildList<MutableList<RichNode>> {
-                nodes.forEach { node ->
-                    if (node is RichNode.BlockImage && lastOrNull()?.last() is RichNode.BlockImage) {
-                        last() += node
+            buildList {
+                var i = 0
+                while (i < nodes.size) {
+                    val node = nodes[i]
+                    if (node is RichNode.BlockImage) {
+                        var end = i + 1
+                        while (end < nodes.size && nodes[end] is RichNode.BlockImage) end++
+                        if (end - i > 1) {
+                            val images = ArrayList<RichNode.BlockImage>(end - i)
+                            for (j in i until end) images.add(nodes[j] as RichNode.BlockImage)
+                            add(BlockUnit.ImageRun(images))
+                        } else {
+                            add(BlockUnit.Single(node))
+                        }
+                        i = end
                     } else {
-                        add(mutableListOf(node))
+                        add(BlockUnit.Single(node))
+                        i++
                     }
                 }
             }
         }
     Column(modifier = modifier) {
         units.forEachIndexed { index, unit ->
-            if (index > 0) Spacer(Modifier.height(blockSpacing(units[index - 1].last(), unit.first())))
-            val images = unit.filterIsInstance<RichNode.BlockImage>()
-            if (images.size > 1) {
-                ImageFlow(images = images, onImageClick = onImageClick, onLinkClick = onLinkClick)
-            } else {
-                RichBlock(
-                    node = unit.single(),
-                    onLinkClick = onLinkClick,
-                    onImageClick = onImageClick,
-                    onQuoteRefClick = onQuoteRefClick,
-                    textStyle = textStyle,
-                    voteContent = voteContent,
-                    codeBlockContent = codeBlockContent,
-                    stardustContent = stardustContent,
-                )
+            if (index > 0) Spacer(Modifier.height(blockSpacing(units[index - 1].lastNode, unit.firstNode)))
+            when (unit) {
+                is BlockUnit.ImageRun ->
+                    ImageFlow(images = unit.images, onImageClick = onImageClick, onLinkClick = onLinkClick)
+
+                is BlockUnit.Single ->
+                    RichBlock(
+                        node = unit.node,
+                        onLinkClick = onLinkClick,
+                        onImageClick = onImageClick,
+                        onQuoteRefClick = onQuoteRefClick,
+                        textStyle = textStyle,
+                        voteContent = voteContent,
+                        codeBlockContent = codeBlockContent,
+                        stardustContent = stardustContent,
+                    )
             }
         }
     }
@@ -1103,14 +1131,17 @@ private fun DataTable(
     onLinkClick: (String) -> Unit,
     onImageClick: (String) -> Unit,
 ) {
+    val primaryColor = MaterialTheme.colorScheme.primary
     val linkStyles =
-        TextLinkStyles(
-            style =
-            SpanStyle(
-                color = MaterialTheme.colorScheme.primary,
-                textDecoration = TextDecoration.Underline,
-            ),
-        )
+        remember(primaryColor) {
+            TextLinkStyles(
+                style =
+                SpanStyle(
+                    color = primaryColor,
+                    textDecoration = TextDecoration.Underline,
+                ),
+            )
+        }
     val codeBackground = LocalPlazaLayers.current.inset
     // One remembered listener, for the reason spelled out in [InlineText]: a lambda built per cell
     // makes every `LinkAnnotation.Url` compare unequal and rebuilds the whole grid each pass.
@@ -1121,9 +1152,25 @@ private fun DataTable(
             }
         }
     val content = node.content
+    val tableQuoteRefs =
+        remember(content) {
+            buildList {
+                content.forEach { row ->
+                    row.forEach { cell ->
+                        cell.forEach { inline ->
+                            if (inline is InlineNode.QuoteRef) add(inline)
+                        }
+                    }
+                }
+            }
+        }
     val quoteLabels =
-        content.flatten().flatten().filterIsInstance<InlineNode.QuoteRef>().associateWith { ref ->
-            stringResource(Res.string.richtext_quote_reply, ref.name, ref.floor)
+        if (tableQuoteRefs.isEmpty()) {
+            emptyMap()
+        } else {
+            tableQuoteRefs.associateWith { ref ->
+                stringResource(Res.string.richtext_quote_reply, ref.name, ref.floor)
+            }
         }
     val cells =
         remember(content, linkStyles, codeBackground, linkListener, quoteLabels) {
@@ -1197,6 +1244,18 @@ private fun cellText(
     }
 }
 
+private class InlineMetadata(
+    val quoteRefs: List<InlineNode.QuoteRef>,
+    val inlineImages: List<InlineNode.Image>,
+    val stickers: List<InlineNode.Sticker>,
+    val hasLinks: Boolean,
+    val quotesByTag: Map<String, InlineNode.QuoteRef>,
+)
+
+private class TextLayoutResultRef {
+    var value: TextLayoutResult? = null
+}
+
 @Composable
 private fun InlineText(
     inlines: List<InlineNode>,
@@ -1206,35 +1265,88 @@ private fun InlineText(
 ) {
     if (inlines.isEmpty()) return
 
+    val meta =
+        remember(inlines) {
+            var quoteRefs: MutableList<InlineNode.QuoteRef>? = null
+            var inlineImages: MutableList<InlineNode.Image>? = null
+            var stickers: MutableList<InlineNode.Sticker>? = null
+            var hasLinks = false
+            for (i in inlines.indices) {
+                when (val node = inlines[i]) {
+                    is InlineNode.QuoteRef -> (quoteRefs ?: ArrayList<InlineNode.QuoteRef>(2).also { quoteRefs = it }).add(node)
+
+                    is InlineNode.Image -> {
+                        hasLinks = true
+                        (inlineImages ?: ArrayList<InlineNode.Image>(2).also { inlineImages = it }).add(node)
+                    }
+
+                    is InlineNode.Sticker -> (stickers ?: ArrayList<InlineNode.Sticker>(2).also { stickers = it }).add(node)
+
+                    is InlineNode.Link -> hasLinks = true
+
+                    else -> Unit
+                }
+            }
+            val quotes = quoteRefs ?: emptyList()
+            val quotesByTag =
+                if (quotes.isEmpty()) {
+                    emptyMap()
+                } else {
+                    quotes.associateBy { QUOTE_PREFIX + it.name + it.floor }
+                }
+            InlineMetadata(
+                quoteRefs = quotes,
+                inlineImages = inlineImages ?: emptyList(),
+                stickers = stickers ?: emptyList(),
+                hasLinks = hasLinks,
+                quotesByTag = quotesByTag,
+            )
+        }
+
+    val primaryColor = MaterialTheme.colorScheme.primary
     val linkStyles =
-        TextLinkStyles(
-            style =
-            SpanStyle(
-                color = MaterialTheme.colorScheme.primary,
-                textDecoration = TextDecoration.Underline,
-            ),
-        )
+        remember(primaryColor) {
+            TextLinkStyles(
+                style =
+                SpanStyle(
+                    color = primaryColor,
+                    textDecoration = TextDecoration.Underline,
+                ),
+            )
+        }
     val codeBackground = LocalPlazaLayers.current.inset
     val quoteBackground = MaterialTheme.colorScheme.primaryContainer
+    val onPrimaryContainer = MaterialTheme.colorScheme.onPrimaryContainer
     val quoteLinkStyles =
-        TextLinkStyles(
-            style =
-            SpanStyle(
-                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                fontSize = QUOTE_LABEL_SIZE,
-                fontWeight = FontWeight.SemiBold,
-                fontFeatureSettings = TABULAR_FIGURES,
-            ),
-        )
+        remember(onPrimaryContainer) {
+            TextLinkStyles(
+                style =
+                SpanStyle(
+                    color = onPrimaryContainer,
+                    fontSize = QUOTE_LABEL_SIZE,
+                    fontWeight = FontWeight.SemiBold,
+                    fontFeatureSettings = TABULAR_FIGURES,
+                ),
+            )
+        }
     val quoteLabels =
-        inlines.filterIsInstance<InlineNode.QuoteRef>().associateWith { ref ->
-            stringResource(Res.string.richtext_quote_reply, ref.name, ref.floor)
+        if (meta.quoteRefs.isEmpty()) {
+            emptyMap()
+        } else {
+            meta.quoteRefs.associateWith { ref ->
+                stringResource(Res.string.richtext_quote_reply, ref.name, ref.floor)
+            }
         }
     val imageLabels =
-        inlines.filterIsInstance<InlineNode.Image>().associateWith { image ->
-            image.alt ?: stringResource(Res.string.richtext_image_label)
+        if (meta.inlineImages.isEmpty()) {
+            emptyMap()
+        } else {
+            meta.inlineImages.associateWith { image ->
+                image.alt ?: stringResource(Res.string.richtext_image_label)
+            }
         }
-    val stickerFallback = stringResource(Res.string.richtext_sticker_fallback)
+    val stickerFallback =
+        if (meta.stickers.isEmpty()) "" else stringResource(Res.string.richtext_sticker_fallback)
 
     /*
      * One listener per kind, remembered, rather than a fresh lambda per annotation.
@@ -1254,15 +1366,10 @@ private fun InlineText(
                 if (link is LinkAnnotation.Url) onLinkClick(link.url)
             }
         }
-    val quotesByTag =
-        remember(inlines) {
-            inlines.filterIsInstance<InlineNode.QuoteRef>()
-                .associateBy { QUOTE_PREFIX + it.name + it.floor }
-        }
     val quoteListener =
-        remember(quotesByTag, onQuoteRefClick) {
+        remember(meta.quotesByTag, onQuoteRefClick) {
             LinkInteractionListener { link ->
-                if (link is LinkAnnotation.Clickable) quotesByTag[link.tag]?.let(onQuoteRefClick)
+                if (link is LinkAnnotation.Clickable) meta.quotesByTag[link.tag]?.let(onQuoteRefClick)
             }
         }
 
@@ -1280,7 +1387,7 @@ private fun InlineText(
             linkListener,
             quoteListener,
         ) {
-            val ranges = mutableListOf<IntRange>()
+            var ranges: MutableList<IntRange>? = null
             val built =
                 buildAnnotatedString {
                     // 盘古之白: a hair of air wherever hanzi meets halfwidth letters or digits,
@@ -1290,33 +1397,28 @@ private fun InlineText(
                     var prevIsCode = false
 
                     /**
-                     * Records where the seams fall in [text] before it is appended, then applies
-                     * the spacing spans once the characters exist. Verbatim runs (inline code) are
-                     * left untouched on either side of the seam.
+                     * Appends [text] and applies spacing spans directly where hanzi meets
+                     * halfwidth alphanumerics. Verbatim runs (inline code) are left untouched on
+                     * either side of the seam.
                      */
                     fun appendWithPangu(
                         text: String,
                         isCode: Boolean,
                         append: () -> Unit,
                     ) {
-                        val seams =
-                            if (isCode) {
-                                emptyList()
-                            } else {
-                                buildList {
-                                    text.forEachIndexed { offset, char ->
-                                        val left =
-                                            when {
-                                                offset > 0 -> text[offset - 1]
-                                                prevIsCode -> '\u0000'
-                                                else -> prevChar
-                                            }
-                                        if (isPanguSeam(left, char)) add(length + offset - 1)
-                                    }
+                        val startLen = length
+                        val leadingPrev = if (prevIsCode) '\u0000' else prevChar
+                        append()
+                        if (!isCode && text.isNotEmpty()) {
+                            if (isPanguSeam(leadingPrev, text[0])) {
+                                addStyle(PANGU_SPAN, startLen - 1, startLen + 1)
+                            }
+                            for (offset in 1 until text.length) {
+                                if (isPanguSeam(text[offset - 1], text[offset])) {
+                                    addStyle(PANGU_SPAN, startLen + offset - 1, startLen + offset + 1)
                                 }
                             }
-                        append()
-                        seams.forEach { addStyle(PANGU_SPAN, it, it + 2) }
+                        }
                         if (text.isNotEmpty()) {
                             prevChar = text.last()
                             prevIsCode = isCode
@@ -1385,7 +1487,7 @@ private fun InlineText(
                                     append(quoteLabels.getValue(inline).replace(' ', '\u00A0').unbreakable())
                                     append(QUOTE_HORIZONTAL_SPACE)
                                 }
-                                ranges += start until length
+                                (ranges ?: ArrayList<IntRange>(2).also { ranges = it }).add(start until length)
                                 prevChar = ' '
                                 prevIsCode = false
                             }
@@ -1398,112 +1500,143 @@ private fun InlineText(
                         }
                     }
                 }
-            built to ranges.toList()
+            built to (ranges ?: emptyList())
         }
 
-    val stickerSizing = LocalStickerSizing.current
-    val density = LocalDensity.current
-    // Reads the size cache, so the first decode of a sticker this process has not seen relays out
-    // the paragraph around its real size. In 统一缩限 mode the cache is not consulted and there is
-    // nothing to relay out.
-    val stickerBoxes =
-        inlines.filterIsInstance<InlineNode.Sticker>().associate { sticker ->
-            sticker.url to stickerSizing.boxSize(StickerSizeCache.naturalSize(sticker.url), density)
-        }
-    /*
-     * The air a 表情's box keeps above and below the picture in it.
-     *
-     * Only in a paragraph that has given up its fixed line height, which is exactly the paragraph
-     * where a 表情 is what *sets* the line: its box then ends where the line ends, so it lands flush
-     * against whatever is on the line before and after it. Nothing else in a body carries a
-     * background, so that contact went unnoticed until a 引用 chip — which does — sat on the line
-     * above a large 表情 and the two met along a straight edge.
-     *
-     * A paragraph that kept its rhythm needs none of it: its leading already stands the sticker off
-     * its neighbours, and a taller box there would push every line holding a 20sp 表情 a dp past the
-     * 27sp it is supposed to be.
-     */
-    val stickerGap =
-        with(density) {
-            val line = if (style.lineHeight.isSpecified) style.lineHeight.toDp() else 0.dp
-            val tallest = stickerBoxes.values.maxOfOrNull { it.height } ?: 0.dp
-            if (tallest <= line) 0.dp else STICKER_LINE_GAP.toDp()
-        }
-    val stickerContent =
-        inlines.filterIsInstance<InlineNode.Sticker>().associate { sticker ->
-            val box = stickerBoxes.getValue(sticker.url)
-            STICKER_PREFIX + sticker.url to
-                InlineTextContent(
-                    Placeholder(
-                        width = with(density) { box.width.toSp() },
-                        height = with(density) { (box.height + stickerGap * 2).toSp() },
-                        // Centred on the text, not the baseline: a box hung off the baseline would
-                        // push the whole line taller and break the 27sp rhythm. That is what keeps
-                        // the smallest 统一缩限 setting — a 20sp square — inside the line at all.
-                        placeholderVerticalAlign = PlaceholderVerticalAlign.TextCenter,
-                    ),
-                ) {
-                    // A sticker that fails leaves a mark, the same as a block image does. It used to
-                    // leave the 20sp box empty, which is indistinguishable from a space: a reply
-                    // that is nothing but 表情 came out blank, and 仅 Wi-Fi 加载图片 emptied every
-                    // sticker in the thread with nothing to say it had.
-                    var failure by remember(sticker.url) { mutableStateOf<StickerFailure?>(null) }
-                    val failed = failure
-                    if (failed == null) {
-                        val context = LocalPlatformContext.current
-                        val request =
-                            remember(sticker.url) {
-                                ImageRequest
-                                    .Builder(context)
-                                    .data(sticker.url)
-                                    // Decoded whole, not to the box. Before its first decode a
-                                    // sticker sits in the 20sp fallback box, and a request sized to
-                                    // that box would come back 20sp wide — natural-size mode would
-                                    // record *that* as the sticker's natural size and never grow.
-                                    // Stickers are 90px at most, so keeping them whole costs
-                                    // nothing, and it means one cached bitmap per sticker rather
-                                    // than one per slider position.
-                                    .size(CoilSize.ORIGINAL)
-                                    .build()
-                            }
-                        AsyncImage(
-                            model = request,
-                            // Sticker markup often has no alt text, and an image with no
-                            // content description is silent to a screen reader.
-                            contentDescription =
-                            sticker.alt ?: stringResource(Res.string.richtext_sticker_description),
-                            onSuccess = { state ->
-                                StickerSizeCache.record(
-                                    url = sticker.url,
-                                    width = state.result.image.width,
-                                    height = state.result.image.height,
+    val fittedStyle: TextStyle
+    val stickerContent: Map<String, InlineTextContent>
+    if (meta.stickers.isEmpty()) {
+        fittedStyle = style
+        stickerContent = emptyMap()
+    } else {
+        val stickerSizing = LocalStickerSizing.current
+        val density = LocalDensity.current
+        // Reads the size cache, so the first decode of a sticker this process has not seen relays out
+        // the paragraph around its real size. In 统一缩限 mode the cache is not consulted and there is
+        // nothing to relay out.
+        val stickerBoxes =
+            meta.stickers.associate { sticker ->
+                sticker.url to stickerSizing.boxSize(StickerSizeCache.naturalSize(sticker.url), density)
+            }
+        /*
+         * The air a 表情's box keeps above and below the picture in it.
+         *
+         * Only in a paragraph that has given up its fixed line height, which is exactly the paragraph
+         * where a 表情 is what *sets* the line: its box then ends where the line ends, so it lands flush
+         * against whatever is on the line before and after it. Nothing else in a body carries a
+         * background, so that contact went unnoticed until a 引用 chip — which does — sat on the line
+         * above a large 表情 and the two met along a straight edge.
+         *
+         * A paragraph that kept its rhythm needs none of it: its leading already stands the sticker off
+         * its neighbours, and a taller box there would push every line holding a 20sp 表情 a dp past the
+         * 27sp it is supposed to be.
+         */
+        val stickerGap =
+            with(density) {
+                val line = if (style.lineHeight.isSpecified) style.lineHeight.toDp() else 0.dp
+                val tallest = stickerBoxes.values.maxOfOrNull { it.height } ?: 0.dp
+                if (tallest <= line) 0.dp else STICKER_LINE_GAP.toDp()
+            }
+        fittedStyle = style.fitStickers(stickerBoxes.values, density)
+        stickerContent =
+            remember(meta.stickers, stickerBoxes, stickerGap, density) {
+                meta.stickers.associate { sticker ->
+                    val box = stickerBoxes.getValue(sticker.url)
+                    STICKER_PREFIX + sticker.url to
+                        InlineTextContent(
+                            Placeholder(
+                                width = with(density) { box.width.toSp() },
+                                height = with(density) { (box.height + stickerGap * 2).toSp() },
+                                // Centred on the text, not the baseline: a box hung off the baseline would
+                                // push the whole line taller and break the 27sp rhythm. That is what keeps
+                                // the smallest 统一缩限 setting — a 20sp square — inside the line at all.
+                                placeholderVerticalAlign = PlaceholderVerticalAlign.TextCenter,
+                            ),
+                        ) {
+                            // A sticker that fails leaves a mark, the same as a block image does. It used to
+                            // leave the 20sp box empty, which is indistinguishable from a space: a reply
+                            // that is nothing but 表情 came out blank, and 仅 Wi-Fi 加载图片 emptied every
+                            // sticker in the thread with nothing to say it had.
+                            var failure by remember(sticker.url) { mutableStateOf<StickerFailure?>(null) }
+                            val failed = failure
+                            if (failed == null) {
+                                val context = LocalPlatformContext.current
+                                val request =
+                                    remember(sticker.url) {
+                                        ImageRequest
+                                            .Builder(context)
+                                            .data(sticker.url)
+                                            // Decoded whole, not to the box. Before its first decode a
+                                            // sticker sits in the 20sp fallback box, and a request sized to
+                                            // that box would come back 20sp wide — natural-size mode would
+                                            // record *that* as the sticker's natural size and never grow.
+                                            // Stickers are 90px at most, so keeping them whole costs
+                                            // nothing, and it means one cached bitmap per sticker rather
+                                            // than one per slider position.
+                                            .size(CoilSize.ORIGINAL)
+                                            .build()
+                                    }
+                                AsyncImage(
+                                    model = request,
+                                    // Sticker markup often has no alt text, and an image with no
+                                    // content description is silent to a screen reader.
+                                    contentDescription =
+                                    sticker.alt ?: stringResource(Res.string.richtext_sticker_description),
+                                    onSuccess = { state ->
+                                        StickerSizeCache.record(
+                                            url = sticker.url,
+                                            width = state.result.image.width,
+                                            height = state.result.image.height,
+                                        )
+                                    },
+                                    onError = { error ->
+                                        failure = if (error.result.throwable is ImagesDeferredException) {
+                                            StickerFailure.Deferred
+                                        } else {
+                                            StickerFailure.Failed
+                                        }
+                                    },
+                                    // Fits the box rather than filling its width: 统一缩限 hands every
+                                    // sticker the same square, and a tall one used to be drawn to that
+                                    // square's width and overdraw the lines above and below it.
+                                    modifier = Modifier.fillMaxSize().padding(vertical = stickerGap),
                                 )
-                            },
-                            onError = { error ->
-                                failure = if (error.result.throwable is ImagesDeferredException) {
-                                    StickerFailure.Deferred
-                                } else {
-                                    StickerFailure.Failed
-                                }
-                            },
-                            // Fits the box rather than filling its width: 统一缩限 hands every
-                            // sticker the same square, and a tall one used to be drawn to that
-                            // square's width and overdraw the lines above and below it.
-                            modifier = Modifier.fillMaxSize().padding(vertical = stickerGap),
-                        )
-                    } else {
-                        ImageFallback(
-                            modifier = Modifier.fillMaxSize().padding(vertical = stickerGap),
-                            deferred = failed == StickerFailure.Deferred,
-                        )
-                    }
+                            } else {
+                                ImageFallback(
+                                    modifier = Modifier.fillMaxSize().padding(vertical = stickerGap),
+                                    deferred = failed == StickerFailure.Deferred,
+                                )
+                            }
+                        }
                 }
-        }
+            }
+    }
+
+    if (quoteRanges.isEmpty() && !meta.hasLinks) {
+        Text(
+            text = text,
+            style = fittedStyle,
+            inlineContent = stickerContent,
+        )
+        return
+    }
+
+    if (quoteRanges.isEmpty()) {
+        val layoutRef = remember(text) { TextLayoutResultRef() }
+        Text(
+            text = text,
+            style = fittedStyle,
+            inlineContent = stickerContent,
+            onTextLayout = { layoutRef.value = it },
+            modifier = Modifier.prefetchLinksOnPress(text) { layoutRef.value },
+        )
+        return
+    }
 
     var textLayoutResult by remember(text) { mutableStateOf<TextLayoutResult?>(null) }
     Text(
         text = text,
-        style = style.fitStickers(stickerBoxes.values, density),
+        style = fittedStyle,
         inlineContent = stickerContent,
         onTextLayout = { textLayoutResult = it },
         // `prefetchLinksOnPress` before the link handling, not after: the browser is told which page

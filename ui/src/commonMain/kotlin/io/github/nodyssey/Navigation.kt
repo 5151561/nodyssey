@@ -4,7 +4,6 @@ import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
@@ -555,7 +554,13 @@ fun MainNavigation(
         state = navigationSuiteState,
     ) {
         Box(Modifier.fillMaxSize()) {
-            SharedTransitionLayout(
+            /*
+             * Deliberately a plain `Box` rather than `SharedTransitionLayout` around the whole
+             * `NavDisplay`. Wrapping the root navigator in `SharedTransitionLayout` places every
+             * screen's `LazyColumn` inside a `LookaheadScope`, forcing Compose to run a full
+             * Lookahead measure + layout pass in addition to the main pass on every scroll frame.
+             */
+            Box(
                 Modifier
                     .fillMaxSize()
                     // iOS 26's swipe-anywhere back, within a tab's own stack only: a tab's root has no
@@ -563,17 +568,6 @@ fun MainNavigation(
                     // edge swipe, as it always was.
                     .contentSwipeBack(enabled = contentSwipeBackSupported && backStack.size > 1),
             ) {
-            /*
-             * Withheld on a two-pane window, where a row and the thread it opens are on screen at
-             * once and a single shared-element key would have two live claims on it. Provided as a
-             * composition local rather than threaded through every screen: the two ends of the
-             * flight are a feed row and a thread header, twelve composables apart, and the only
-             * thing they need to agree on is that the flight is happening at all.
-             *
-             * Withheld on electronic paper for a different reason: a title flying from a row into a
-             * header is a per-frame redraw of two moving areas, which is the most expensive shape a
-             * transition can have on a panel and the one that ghosts worst.
-             */
                 val eink = LocalEinkMode.current
                 val openNetworkCheck = remember(backStack) { { backStack.add(NetworkCheckKey) } }
                 val openReportCompare = remember(backStack) { { backStack.add(ReportCompareKey) } }
@@ -591,8 +585,7 @@ fun MainNavigation(
                     )
                 }
                 CompositionLocalProvider(
-                    LocalThreadTransition provides
-                        this@SharedTransitionLayout.takeUnless { isListDetailExpanded || eink },
+                    LocalThreadTransition provides null,
                     // 网络自检 from any screen's network-error state — see [LocalOpenNetworkCheck].
                     LocalOpenNetworkCheck provides { openNetworkCheck() },
                     // 测评对比 from any report card's 对比 (n), onto whichever tab the card is in.
@@ -614,7 +607,6 @@ fun MainNavigation(
                             }
                         },
                         sceneStrategies = listOf(listDetailSceneStrategy),
-                        sharedTransitionScope = this@SharedTransitionLayout,
                         // Nav3's own defaults are a 700ms slide built from `tween` and `spring`, written
                         // out rather than taken from the motion scheme — so `PlazaTheme`'s snapped scheme,
                         // which silences everything else, does not reach them. On paper a slide is the

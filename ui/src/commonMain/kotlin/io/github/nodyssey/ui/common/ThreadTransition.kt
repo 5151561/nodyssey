@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
@@ -96,6 +97,14 @@ fun Modifier.sharedThreadAvatar(postId: Long): Modifier =
 fun Modifier.sharedThreadBoard(postId: Long): Modifier =
     sharedThreadElement(ThreadPart.BOARD, postId)
 
+private val SHARED_BOUNDS_ENTER = fadeIn()
+private val SHARED_BOUNDS_EXIT = fadeOut()
+private val SHARED_BOUNDS_RESIZE_MODE =
+    SharedTransitionScope.ResizeMode.scaleToBounds(
+        contentScale = ContentScale.FillWidth,
+        alignment = Alignment.TopStart,
+    )
+
 /**
  * The app's own spatial motion, so everything that travels does so on the same curve as the rest of
  * the app — and, more to the point, as each other. Four things leaving one row for four places have
@@ -104,7 +113,7 @@ fun Modifier.sharedThreadBoard(postId: Long): Modifier =
 @Composable
 private fun threadBoundsTransform(): BoundsTransform {
     val spec = MaterialTheme.motionScheme.defaultSpatialSpec<Rect>()
-    return BoundsTransform { _, _ -> spec }
+    return remember(spec) { BoundsTransform { _, _ -> spec } }
 }
 
 @Composable
@@ -120,14 +129,10 @@ private fun Modifier.sharedThreadBounds(
         this@sharedThreadBounds.sharedBounds(
             sharedContentState = rememberSharedContentState("${part.name}-$postId"),
             animatedVisibilityScope = animatedScope,
-            enter = fadeIn(),
-            exit = fadeOut(),
+            enter = SHARED_BOUNDS_ENTER,
+            exit = SHARED_BOUNDS_EXIT,
             boundsTransform = boundsTransform,
-            resizeMode =
-            SharedTransitionScope.ResizeMode.scaleToBounds(
-                contentScale = ContentScale.FillWidth,
-                alignment = Alignment.TopStart,
-            ),
+            resizeMode = SHARED_BOUNDS_RESIZE_MODE,
         )
     }
 }

@@ -56,6 +56,7 @@ fun Modifier.prefetchLinksOnPress(
     text: AnnotatedString,
     layout: () -> TextLayoutResult?,
 ): Modifier {
+    if (text.isEmpty() || !text.hasLinkAnnotations(0, text.length)) return this
     val prefetcher = LocalLinkPrefetcher.current
     return this.pointerInput(text, prefetcher) {
         awaitEachGesture {

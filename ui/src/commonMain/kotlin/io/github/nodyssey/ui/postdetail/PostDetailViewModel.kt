@@ -1,5 +1,6 @@
 package io.github.nodyssey.ui.postdetail
 
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -707,6 +708,7 @@ class PostDetailViewModel(
     }
 }
 
+@Immutable
 data class PostDetailUiState(
     /** The thread on screen. Zero only in the default state, which is never rendered with content. */
     val postId: Long = 0,
