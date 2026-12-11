@@ -104,30 +104,51 @@ class CompatSvgParser(
     private object PaintMetrics : SvgTextMetrics {
         private const val MEASURE_TEXT_SIZE = 100f
 
-        private val paint by lazy(LazyThreadSafetyMode.NONE) {
-            Paint().apply {
-                // Match AndroidSVG's `SVGAndroidRenderer.RendererState` paint configuration so
-                // `textLength` scaling and width estimates agree with the unhinted linear advances
-                // AndroidSVG actually draws with.
-                flags = Paint.ANTI_ALIAS_FLAG or Paint.LINEAR_TEXT_FLAG or Paint.SUBPIXEL_TEXT_FLAG
-                hinting = Paint.HINTING_OFF
-                typeface = Typeface.MONOSPACE
-                textSize = MEASURE_TEXT_SIZE
+        private val paintLocal =
+            object : ThreadLocal<Paint>() {
+                override fun initialValue(): Paint =
+                    Paint().apply {
+                        // Match AndroidSVG's `SVGAndroidRenderer.RendererState` paint configuration so
+                        // `textLength` scaling and width estimates agree with the unhinted linear
+                        // advances AndroidSVG actually draws with.
+                        flags = Paint.ANTI_ALIAS_FLAG or Paint.LINEAR_TEXT_FLAG or Paint.SUBPIXEL_TEXT_FLAG
+                        hinting = Paint.HINTING_OFF
+                        typeface = Typeface.MONOSPACE
+                        textSize = MEASURE_TEXT_SIZE
+                    }
             }
-        }
 
-        override val chWidthEm: Float get() = paint.measureText("0") / MEASURE_TEXT_SIZE
+        private fun paintFor(
+            fontFamily: SvgFontFamily = SvgFontFamily.MONOSPACE,
+            bold: Boolean = false,
+            italic: Boolean = false,
+        ): Paint =
+            paintLocal.get()!!.apply {
+                typeface =
+                    SystemSvgFontResolver.resolveFont(
+                        fontFamily = fontFamily.cssKeyword,
+                        fontWeight = if (bold) 700 else 400,
+                        fontStyle = if (italic) "Italic" else "Normal",
+                    ) ?: Typeface.MONOSPACE
+            }
+
+        override val chWidthEm: Float get() = paintFor().measureText("0") / MEASURE_TEXT_SIZE
 
         override val centralBaselineDyEm: Float
-            get() = paint.fontMetrics.let { -(it.ascent + it.descent) / 2f } / MEASURE_TEXT_SIZE
+            get() = paintFor().fontMetrics.let { -(it.ascent + it.descent) / 2f } / MEASURE_TEXT_SIZE
 
         /**
          * Measured at [MEASURE_TEXT_SIZE] and scaled down rather than measured at [fontSizePx]:
          * glyph advances are hinted to whole pixels at small sizes, and rounding every character up
          * or down would put the answer several characters out over an 80-column line.
          */
-        override fun widthOf(text: String, fontSizePx: Float): Float =
-            paint.measureText(text) / MEASURE_TEXT_SIZE * fontSizePx
+        override fun widthOf(
+            text: String,
+            fontSizePx: Float,
+            fontFamily: SvgFontFamily,
+            bold: Boolean,
+            italic: Boolean,
+        ): Float = paintFor(fontFamily, bold, italic).measureText(text) / MEASURE_TEXT_SIZE * fontSizePx
     }
 
     private companion object {
@@ -341,6 +362,12 @@ internal object SystemSvgFontResolver : SVGExternalFileResolver() {
         )
 }
 
+internal enum class SvgFontFamily(val cssKeyword: String) {
+    MONOSPACE("monospace"),
+    SANS_SERIF("system-ui"),
+    SERIF("serif"),
+}
+
 /** What the rewrite needs to know about the font the document will be drawn in. */
 internal interface SvgTextMetrics {
     /** The advance of `0`, in em — CSS's definition of `1ch`. */
@@ -350,7 +377,13 @@ internal interface SvgTextMetrics {
     val centralBaselineDyEm: Float
 
     /** The width [text] will occupy when drawn at [fontSizePx], in px. */
-    fun widthOf(text: String, fontSizePx: Float): Float
+    fun widthOf(
+        text: String,
+        fontSizePx: Float,
+        fontFamily: SvgFontFamily = SvgFontFamily.MONOSPACE,
+        bold: Boolean = false,
+        italic: Boolean = false,
+    ): Float
 }
 
 /**
@@ -392,15 +425,17 @@ internal fun rewriteForAndroidSvg(svg: String, metrics: SvgTextMetrics): String?
     // honest — see the class comment — so it is the wider of what the document declares and what its
     // longest line will actually draw as. Everything inside stays relative and stays put.
     ROOT_TAG.find(out)?.let { root ->
-        val fontSize = CSS_FONT_SIZE.find(out)?.groupValues?.get(1)?.toFloatOrNull() ?: DEFAULT_FONT_SIZE_PX
-        val drawnWidth = widestDrawnLine(out, metrics, fontSize)
-        val absolute =
-            ROOT_SIZE.replace(root.value) { size ->
-                val declared = size.groupValues[2].toFloatOrNull()?.times(fontSize) ?: return@replace size.value
-                val px = if (size.groupValues[1] == "width") maxOf(declared, drawnWidth) else declared
-                """${size.groupValues[1]}="${px.svgNumber()}px""""
-            }
-        out = out.replaceRange(root.range, absolute)
+        if (ROOT_SIZE.containsMatchIn(root.value)) {
+            val fontSize = resolveBaseFontSize(out)
+            val drawnWidth = widestDrawnLine(out, metrics, fontSize)
+            val absolute =
+                ROOT_SIZE.replace(root.value) { size ->
+                    val declared = size.groupValues[2].toFloatOrNull()?.times(fontSize) ?: return@replace size.value
+                    val px = if (size.groupValues[1] == "width") maxOf(declared, drawnWidth) else declared
+                    """${size.groupValues[1]}="${px.svgNumber()}px""""
+                }
+            out = out.replaceRange(root.range, absolute)
+        }
     }
 
     // Emulating `dominant-baseline: central|middle` with an explicit `dy`. A stylesheet rule shifts
@@ -482,9 +517,12 @@ private fun expandCssFontShorthands(css: String): String =
 private fun parseFontShorthand(raw: String): String? {
     val trimmed = raw.trim()
     if (trimmed.isEmpty()) return null
-    val sizeMatch = FONT_SHORTHAND_SIZE.find(trimmed) ?: return null
-    val prefix = trimmed.substring(0, sizeMatch.range.first).trim()
-    val family = trimmed.substring(sizeMatch.range.last + 1).trim()
+    val importantMatch = CSS_IMPORTANT.find(trimmed)
+    val core = if (importantMatch != null) trimmed.substring(0, importantMatch.range.first).trimEnd() else trimmed
+    val importantSuffix = if (importantMatch != null) " !important" else ""
+    val sizeMatch = FONT_SHORTHAND_SIZE.find(core) ?: return null
+    val prefix = core.substring(0, sizeMatch.range.first).trim()
+    val family = core.substring(sizeMatch.range.last + 1).trim()
     if (family.isEmpty()) return null
 
     var fontStyle: String? = null
@@ -507,15 +545,18 @@ private fun parseFontShorthand(raw: String): String? {
 
     val fontSize = sizeMatch.groupValues[1]
     return buildList {
-        if (fontStyle != null) add("font-style:$fontStyle")
-        if (fontWeight != null) add("font-weight:$fontWeight")
-        add("font-size:$fontSize")
-        add("font-family:$family")
+        if (fontStyle != null) add("font-style:$fontStyle$importantSuffix")
+        if (fontWeight != null) add("font-weight:$fontWeight$importantSuffix")
+        add("font-size:$fontSize$importantSuffix")
+        add("font-family:$family$importantSuffix")
     }.joinToString(";")
 }
 
 private fun applyTextLengthScaling(svg: String, metrics: SvgTextMetrics): String {
-    val baseFontSize = CSS_FONT_SIZE.find(svg)?.groupValues?.get(1)?.toFloatOrNull() ?: DEFAULT_FONT_SIZE_PX
+    val baseFontSize = resolveBaseFontSize(svg)
+    val baseFontFamily = resolveBaseFontFamily(svg)
+    val rootPreservesSpace = ROOT_TAG.find(svg)?.value?.let { XML_SPACE_PRESERVE.containsMatchIn(it) } == true
+    val classFontFamilies = collectClassFontFamilies(svg)
     return TEXT_ELEMENT.replace(svg) { match ->
         val attrs = match.groupValues[1]
         val body = match.groupValues[2]
@@ -525,10 +566,34 @@ private fun applyTextLengthScaling(svg: String, metrics: SvgTextMetrics): String
             return@replace match.value
         }
         val x = X_IN_PX.find(attrs)?.groupValues?.get(1)?.toFloatOrNull() ?: 0f
-        val text = drawnText(body)
+        val preservesSpace =
+            when {
+                XML_SPACE_PRESERVE.containsMatchIn(attrs) -> true
+                XML_SPACE_DEFAULT.containsMatchIn(attrs) -> false
+                else -> rootPreservesSpace
+            }
+        val text = drawnText(body, preserveSpace = preservesSpace)
         if (text.isEmpty()) return@replace match.value
-        val elementFontSize = FONT_SIZE_ATTR.find(attrs)?.groupValues?.get(1)?.toFloatOrNull() ?: baseFontSize
-        val measured = metrics.widthOf(text, elementFontSize)
+        val inlineStyle = extractInlineStyle(attrs)
+        val elementFontSize =
+            inlineStyle?.let { CSS_FONT_SIZE.find(it)?.groupValues?.get(1)?.toFloatOrNull() }
+                ?: FONT_SIZE_ATTR.find(attrs)?.groupValues?.get(1)?.toFloatOrNull()
+                ?: baseFontSize
+        val elementFontFamily =
+            inlineStyle?.let { CSS_FONT_FAMILY.find(it)?.groupValues?.get(2)?.let(::classifyFontFamily) }
+                ?: extractFontFamilyAttr(attrs)?.let(::classifyFontFamily)
+                ?: extractClasses(attrs).firstNotNullOfOrNull { classFontFamilies[it] }
+                ?: baseFontFamily
+        val bold = isBoldText(attrs, inlineStyle)
+        val italic = isItalicText(attrs, inlineStyle)
+        val measured =
+            metrics.widthOf(
+                text = text,
+                fontSizePx = elementFontSize,
+                fontFamily = elementFontFamily,
+                bold = bold,
+                italic = italic,
+            )
         if (measured <= 0f) return@replace match.value
         val scaleX = targetLength / measured
         if (scaleX !in MIN_TEXT_LENGTH_SCALE..MAX_TEXT_LENGTH_SCALE || kotlin.math.abs(scaleX - 1f) <= TEXT_LENGTH_TOLERANCE) {
@@ -544,22 +609,152 @@ private fun applyTextLengthScaling(svg: String, metrics: SvgTextMetrics): String
     }
 }
 
+private fun resolveBaseFontSize(svg: String): Float {
+    var rootScoped: Float? = null
+    for (style in STYLE_BLOCK.findAll(svg)) {
+        for (rule in CSS_RULE.findAll(style.groupValues[2])) {
+            if (targetsGlobalText(rule.groupValues[1])) {
+                CSS_FONT_SIZE.find(rule.groupValues[2])?.groupValues?.get(1)?.toFloatOrNull()?.let {
+                    rootScoped = it
+                }
+            }
+        }
+    }
+    if (rootScoped != null) return rootScoped
+    ROOT_TAG.find(svg)?.value?.let { root ->
+        extractInlineStyle(root)?.let { CSS_FONT_SIZE.find(it)?.groupValues?.get(1)?.toFloatOrNull() }?.let { return it }
+        FONT_SIZE_ATTR.find(root)?.groupValues?.get(1)?.toFloatOrNull()?.let { return it }
+    }
+    return DEFAULT_FONT_SIZE_PX
+}
+
+private fun resolveBaseFontFamily(svg: String): SvgFontFamily {
+    var rootScoped: SvgFontFamily? = null
+    for (style in STYLE_BLOCK.findAll(svg)) {
+        for (rule in CSS_RULE.findAll(style.groupValues[2])) {
+            if (targetsGlobalText(rule.groupValues[1])) {
+                CSS_FONT_FAMILY.find(rule.groupValues[2])?.groupValues?.get(2)?.let {
+                    rootScoped = classifyFontFamily(it)
+                }
+            }
+        }
+    }
+    if (rootScoped != null) return rootScoped
+    ROOT_TAG.find(svg)?.value?.let { root ->
+        extractInlineStyle(root)?.let { CSS_FONT_FAMILY.find(it)?.groupValues?.get(2) }?.let { return classifyFontFamily(it) }
+        extractFontFamilyAttr(root)?.let { return classifyFontFamily(it) }
+    }
+    return SvgFontFamily.MONOSPACE
+}
+
+private fun collectClassFontFamilies(svg: String): Map<String, SvgFontFamily> {
+    val result = mutableMapOf<String, SvgFontFamily>()
+    for (style in STYLE_BLOCK.findAll(svg)) {
+        for (rule in CSS_RULE.findAll(style.groupValues[2])) {
+            val familyValue = CSS_FONT_FAMILY.find(rule.groupValues[2])?.groupValues?.get(2) ?: continue
+            val classified = classifyFontFamily(familyValue)
+            for (selector in rule.groupValues[1].split(',')) {
+                val classMatch = SIMPLE_CLASS_SELECTOR.matchEntire(selector.trim()) ?: continue
+                result[classMatch.groupValues[1]] = classified
+            }
+        }
+    }
+    return result
+}
+
+private fun targetsGlobalText(selectorList: String): Boolean =
+    selectorList.split(',').any { selector ->
+        val normalized = selector.trim().lowercase(Locale.ROOT)
+        normalized == "svg" || normalized == "*" || normalized == "text"
+    }
+
+private fun extractInlineStyle(attrs: String): String? =
+    STYLE_ATTR_DQ.find(attrs)?.groupValues?.get(2) ?: STYLE_ATTR_SQ.find(attrs)?.groupValues?.get(2)
+
+private fun extractFontFamilyAttr(attrs: String): String? =
+    ATTR_FONT_FAMILY_DQ.find(attrs)?.groupValues?.get(2) ?: ATTR_FONT_FAMILY_SQ.find(attrs)?.groupValues?.get(2)
+
+private fun extractClasses(attrs: String): List<String> {
+    val raw = CLASS_ATTR_DQ.find(attrs)?.groupValues?.get(1) ?: CLASS_ATTR_SQ.find(attrs)?.groupValues?.get(1) ?: return emptyList()
+    return raw.trim().split(WHITESPACE).filter { it.isNotEmpty() }
+}
+
+private fun isBoldText(attrs: String, inlineStyle: String?): Boolean {
+    val raw =
+        inlineStyle?.let { CSS_FONT_WEIGHT.find(it)?.groupValues?.get(1) }
+            ?: FONT_WEIGHT_ATTR.find(attrs)?.groupValues?.get(1)
+            ?: return false
+    val lower = raw.trim().lowercase(Locale.ROOT)
+    if (lower == "bold" || lower == "bolder") return true
+    return lower.toIntOrNull()?.let { it > BOLD_WEIGHT_LIMIT } == true
+}
+
+private fun isItalicText(attrs: String, inlineStyle: String?): Boolean {
+    val raw =
+        inlineStyle?.let { CSS_FONT_STYLE.find(it)?.groupValues?.get(1) }
+            ?: FONT_STYLE_ATTR.find(attrs)?.groupValues?.get(1)
+            ?: return false
+    val lower = raw.trim().lowercase(Locale.ROOT)
+    return lower == "italic" || lower == "oblique"
+}
+
+private fun classifyFontFamily(value: String): SvgFontFamily {
+    val core = CSS_IMPORTANT.replace(value, "").trim()
+    val families =
+        core
+            .split(',')
+            .map { decodeXmlEntities(it).trim().trim('"', '\'').lowercase(Locale.ROOT) }
+            .filter { it.isNotEmpty() }
+    for (family in families) {
+        when (family) {
+            "monospace", "ui-monospace" -> return SvgFontFamily.MONOSPACE
+
+            "serif", "ui-serif" -> return SvgFontFamily.SERIF
+
+            "sans-serif", "system-ui", "-apple-system", "blinkmacsystemfont", "ui-sans-serif", "ui-rounded" ->
+                return SvgFontFamily.SANS_SERIF
+        }
+    }
+    return when {
+        families.any(::isMonospaceFamilyName) -> SvgFontFamily.MONOSPACE
+        families.any(::isSerifFamilyName) -> SvgFontFamily.SERIF
+        else -> SvgFontFamily.SANS_SERIF
+    }
+}
+
 private fun preservePreformattedWhitespace(svg: String): String {
     var out = svg
-    val stylesheetHasWhiteSpacePre =
-        STYLE_BLOCK.findAll(out).any { WHITE_SPACE_PRE_CSS.containsMatchIn(it.groupValues[2]) }
-    if (stylesheetHasWhiteSpacePre) {
+    var globalPre = false
+    val preClasses = mutableSetOf<String>()
+    for (style in STYLE_BLOCK.findAll(out)) {
+        for (rule in CSS_RULE.findAll(style.groupValues[2])) {
+            if (!WHITE_SPACE_PRE_CSS.containsMatchIn(rule.groupValues[2])) continue
+            val selectors = rule.groupValues[1]
+            if (targetsGlobalText(selectors)) {
+                globalPre = true
+            } else {
+                for (selector in selectors.split(',')) {
+                    SIMPLE_CLASS_SELECTOR.matchEntire(selector.trim())?.let {
+                        preClasses += it.groupValues[1]
+                    }
+                }
+            }
+        }
+    }
+    if (globalPre) {
         ROOT_TAG.find(out)?.let { root ->
             if (!XML_SPACE_ATTR.containsMatchIn(root.value)) {
                 val preserved = root.value.replaceFirst(SVG_OPEN_PREFIX, """$1 xml:space="preserve"""")
                 out = out.replaceRange(root.range, preserved)
             }
         }
-    } else if (WHITE_SPACE_PRE_CSS.containsMatchIn(out)) {
+    } else if (preClasses.isNotEmpty() || WHITE_SPACE_PRE_CSS.containsMatchIn(out)) {
         out =
             TAG.replace(out) { tag ->
                 val raw = tag.value
-                if (WHITE_SPACE_PRE_CSS.containsMatchIn(raw) && !XML_SPACE_ATTR.containsMatchIn(raw)) {
+                val matchesInline = WHITE_SPACE_PRE_CSS.containsMatchIn(raw)
+                val matchesClass = preClasses.isNotEmpty() && extractClasses(raw).any { it in preClasses }
+                if ((matchesInline || matchesClass) && !XML_SPACE_ATTR.containsMatchIn(raw)) {
                     raw.replaceFirst(TAG_NAME_PREFIX, """$1 xml:space="preserve"""")
                 } else {
                     raw
@@ -622,10 +817,13 @@ private fun rewriteCssFontFamilies(css: String): String =
 private fun ensureGenericFontFallback(value: String): String {
     val trimmed = value.trim()
     if (trimmed.isEmpty()) return value
+    val importantMatch = CSS_IMPORTANT.find(value)
+    val core = if (importantMatch != null) value.substring(0, importantMatch.range.first).trimEnd() else value.trimEnd()
+    val importantSuffix = if (importantMatch != null) " !important" else ""
     val families =
-        trimmed
+        core
             .split(',')
-            .map { it.trim().trim('"', '\'').lowercase(Locale.ROOT) }
+            .map { decodeXmlEntities(it).trim().trim('"', '\'').lowercase(Locale.ROOT) }
             .filter { it.isNotEmpty() }
     if (families.any { it in GENERIC_FONT_FAMILIES }) return value
     val fallback =
@@ -634,7 +832,7 @@ private fun ensureGenericFontFallback(value: String): String {
             families.any(::isSerifFamilyName) -> "ui-serif"
             else -> "system-ui"
         }
-    return "${value.trimEnd()}, $fallback"
+    return "$core, $fallback$importantSuffix"
 }
 
 private fun isMonospaceFamilyName(name: String): Boolean =
@@ -729,19 +927,38 @@ private fun widestDrawnLine(svg: String, metrics: SvgTextMetrics, fontSizePx: Fl
         .findAll(svg)
         .maxOfOrNull { line ->
             val start = X_IN_EM.find(line.groupValues[1])?.groupValues?.get(1)?.toFloatOrNull() ?: 0f
-            start * fontSizePx + metrics.widthOf(drawnText(line.groupValues[2]), fontSizePx)
+            start * fontSizePx + metrics.widthOf(drawnText(line.groupValues[2], preserveSpace = true), fontSizePx)
         } ?: 0f
 
 /**
- * The characters a `<text>` puts on screen: its `<tspan>` markup removed, its entities resolved.
+ * The characters a `<text>` puts on screen: its `<tspan>` markup removed, its entities resolved,
+ * and its XML whitespace normalised according to [preserveSpace].
  *
  * Numeric references matter as much as named ones — these reports separate the mail providers they
  * tested with `&#43;`, and measuring that as five characters rather than one made a 73-column line
  * come out 30 columns too wide, which would have padded the document with empty space.
  */
-private fun drawnText(markup: String): String =
-    ENTITY.replace(markup.replace(TAG, "")) { entity ->
-        decodeXmlEntity(entity.groupValues[1]) ?: entity.value
+private fun drawnText(markup: String, preserveSpace: Boolean = true): String {
+    val decoded = decodeXmlEntities(markup.replace(TAG, ""))
+    return if (preserveSpace) {
+        decoded.replace(PRESERVE_SPACE_NEWLINE_OR_TAB, " ")
+    } else {
+        decoded
+            .replace("\r", "")
+            .replace("\n", "")
+            .replace('\t', ' ')
+            .replace(MULTI_SPACE, " ")
+            .trim(' ')
+    }
+}
+
+private fun decodeXmlEntities(text: String): String =
+    if ('&' !in text) {
+        text
+    } else {
+        ENTITY.replace(text) { entity ->
+            decodeXmlEntity(entity.groupValues[1]) ?: entity.value
+        }
     }
 
 private val ENTITY = Regex("""&(#[xX]?[0-9a-fA-F]+|[a-zA-Z]+);""")
@@ -769,20 +986,29 @@ private val DY_ATTR = Regex("""\bdy\s*=""", RegexOption.IGNORE_CASE)
 private val TEXT_WITHOUT_DY = Regex("""<text\b(?![^>]*\bdy=)""")
 private val TEXT_OPEN_TAG = Regex("""<text\b[^>]*>""", RegexOption.IGNORE_CASE)
 private val TEXT_OPEN_PREFIX = Regex("""^(<text)\b""", RegexOption.IGNORE_CASE)
-private val TEXT_ELEMENT = Regex("""<text\b([^>]*)>(.*?)</text>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+private val TEXT_ELEMENT =
+    Regex("""<text\b([^>]*?)(?<!/)>(.*?)</text>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
 private val TEXT_BODY_NON_TEXT_TOKEN =
     Regex("""<!\[CDATA\[.*?]]>|<![-]{2}.*?[-]{2}>|<[a-zA-Z/][^>]*>""", RegexOption.DOT_MATCHES_ALL)
 private val X_IN_EM = Regex("""\bx="(-?[0-9.]+)em"""")
 private val HAS_TEXT_ELEMENT = Regex("""<(?:text|tspan)\b""", RegexOption.IGNORE_CASE)
 private val WHITE_SPACE_PRE_CSS = Regex("""white-space\s*:\s*pre(?:-wrap)?\b""", RegexOption.IGNORE_CASE)
 private val XML_SPACE_ATTR = Regex("""\bxml:space\s*=""", RegexOption.IGNORE_CASE)
+private val XML_SPACE_PRESERVE = Regex("""\bxml:space\s*=\s*["']preserve["']""", RegexOption.IGNORE_CASE)
+private val XML_SPACE_DEFAULT = Regex("""\bxml:space\s*=\s*["']default["']""", RegexOption.IGNORE_CASE)
 private val FONT_FAMILY_ATTR = Regex("""\bfont-family\s*=""", RegexOption.IGNORE_CASE)
 private val STYLE_BLOCK = Regex("""(<style\b[^>]*>)(.*?)(</style>)""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
 private val AT_FONT_FACE = Regex("""@font-face\s*\{[^}]*\}""", RegexOption.IGNORE_CASE)
-private val CSS_FONT_SHORTHAND = Regex("""(?<![a-zA-Z0-9_-])font\s*:\s*([^;{}]+)""", RegexOption.IGNORE_CASE)
+private val CSS_RULE = Regex("""([^{}]+)\{([^{}]*)\}""")
+private val SIMPLE_CLASS_SELECTOR = Regex("""^(?:text|tspan|g|svg)?\.([a-zA-Z0-9_-]+)$""", RegexOption.IGNORE_CASE)
+private val CSS_IMPORTANT = Regex("""\s*!important\s*$""", RegexOption.IGNORE_CASE)
+private val CSS_FONT_SHORTHAND =
+    Regex("""(?<![a-zA-Z0-9_-])font\s*:\s*((?:&(?:#[xX]?[0-9a-fA-F]+|[a-zA-Z]+);|[^;{}])+)""", RegexOption.IGNORE_CASE)
 private val FONT_SHORTHAND_SIZE =
     Regex("""(?<![a-zA-Z0-9_.-])([0-9]*\.?[0-9]+(?:px|pt|em|ex|rem|ch|%|cm|mm|in|pc))(?:/[^\s]+)?(?=\s)""", RegexOption.IGNORE_CASE)
 private val WHITESPACE = Regex("""\s+""")
+private val PRESERVE_SPACE_NEWLINE_OR_TAB = Regex("""[\r\n\t]""")
+private val MULTI_SPACE = Regex(""" {2,}""")
 private val NUMERIC_FONT_WEIGHTS = setOf("100", "200", "300", "400", "500", "600", "700", "800", "900")
 private val TEXT_LENGTH_ATTR = Regex("""\btextLength\s*=""", RegexOption.IGNORE_CASE)
 private val TEXT_LENGTH_VALUE = Regex("""\btextLength\s*=\s*["']([0-9.]+)(?:px)?["']""", RegexOption.IGNORE_CASE)
@@ -790,10 +1016,18 @@ private val TRANSFORM_ATTR = Regex("""\btransform\s*=""", RegexOption.IGNORE_CAS
 private val NON_START_ANCHOR_ATTR = Regex("""\btext-anchor\s*=\s*["'](middle|end)["']""", RegexOption.IGNORE_CASE)
 private val X_IN_PX = Regex("""\bx\s*=\s*["'](-?[0-9.]+)(?:px)?["']""", RegexOption.IGNORE_CASE)
 private val FONT_SIZE_ATTR = Regex("""\bfont-size\s*=\s*["']([0-9.]+)(?:px)?["']""", RegexOption.IGNORE_CASE)
+private val FONT_WEIGHT_ATTR = Regex("""\bfont-weight\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+private val CSS_FONT_WEIGHT = Regex("""\bfont-weight\s*:\s*([^;{}]+)""", RegexOption.IGNORE_CASE)
+private val FONT_STYLE_ATTR = Regex("""\bfont-style\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+private val CSS_FONT_STYLE = Regex("""\bfont-style\s*:\s*([^;{}]+)""", RegexOption.IGNORE_CASE)
+private val CLASS_ATTR_DQ = Regex("""\bclass\s*=\s*"([^"]+)"""", RegexOption.IGNORE_CASE)
+private val CLASS_ATTR_SQ = Regex("""\bclass\s*=\s*'([^']+)'""", RegexOption.IGNORE_CASE)
+private const val BOLD_WEIGHT_LIMIT = 500
 private const val MIN_TEXT_LENGTH_SCALE = 0.25f
 private const val MAX_TEXT_LENGTH_SCALE = 4f
 private const val TEXT_LENGTH_TOLERANCE = 0.002f
-private val CSS_FONT_FAMILY = Regex("""(\bfont-family\s*:\s*)([^;{}]+)""", RegexOption.IGNORE_CASE)
+private val CSS_FONT_FAMILY =
+    Regex("""(\bfont-family\s*:\s*)((?:&(?:#[xX]?[0-9a-fA-F]+|[a-zA-Z]+);|[^;{}])+)""", RegexOption.IGNORE_CASE)
 private val ATTR_FONT_FAMILY_DQ = Regex("""(\bfont-family\s*=\s*")([^"]+)(")""", RegexOption.IGNORE_CASE)
 private val ATTR_FONT_FAMILY_SQ = Regex("""(\bfont-family\s*=\s*')([^']+)(')""", RegexOption.IGNORE_CASE)
 private val STYLE_ATTR_DQ = Regex("""(\bstyle\s*=\s*")([^"]+)(")""", RegexOption.IGNORE_CASE)

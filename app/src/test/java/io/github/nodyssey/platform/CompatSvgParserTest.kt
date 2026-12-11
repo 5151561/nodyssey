@@ -370,6 +370,110 @@ class CompatSvgParserTest {
             assertTrue("CompatSvgParser must render decoded entity glyphs (got $compatPixels px)", compatPixels > 50)
         }
 
+    @Test
+    fun `inline style font rules with xml entities and important remain valid xml`() =
+        runTest {
+            val markup =
+                """<svg xmlns="http://www.w3.org/2000/svg" width="200" height="80">""" +
+                    """<text x="10" y="25" style="font-family: &quot;PingFang SC&quot; !important; fill: #fff">你好</text>""" +
+                    """<text x="10" y="55" style="font: bold 15px &quot;Consolas&quot; !important">code</text>""" +
+                    """</svg>"""
+            val rewritten = rewriteForAndroidSvg(markup, GridMetrics)
+
+            assertNotNull(rewritten)
+            assertTrue(
+                rewritten!!,
+                rewritten.contains("""style="font-family: &quot;PingFang SC&quot;, system-ui !important; fill: #fff""""),
+            )
+            assertTrue(
+                rewritten,
+                rewritten.contains(
+                    """style="font-weight:bold !important;font-size:15px !important;font-family:&quot;Consolas&quot;, ui-monospace !important"""",
+                ),
+            )
+            // Must parse cleanly through AndroidSVG without throwing an XML syntax error.
+            val decoded = decodeVector(markup, Size.ORIGINAL)
+            assertEquals(200, decoded.image.width)
+        }
+
+    @Test
+    fun `self-closing text elements are not matched or corrupted by text rewrites`() =
+        runTest {
+            val markup =
+                """<svg xmlns="http://www.w3.org/2000/svg" width="200" height="80">""" +
+                    """<style>svg{font-size:15px}</style>""" +
+                    """<text x="10" y="20" textLength="40"/>""" +
+                    """<text x="14" y="50" textLength="90">#####</text>""" +
+                    """</svg>"""
+            val rewritten = rewriteForAndroidSvg(markup, WideGlyphMetrics)
+
+            assertNotNull(rewritten)
+            assertTrue(rewritten!!, rewritten.contains("""<text x="10" y="20" textLength="40"/>"""))
+            assertTrue(
+                rewritten,
+                rewritten.contains("""<text x="14" y="50" textLength="90" transform="translate(14,0) scale(0.6,1) translate(-14,0)">#####</text>"""),
+            )
+            val decoded = decodeVector(markup, Size.ORIGINAL)
+            assertEquals(200, decoded.image.width)
+        }
+
+    @Test
+    fun `textLength respects root vs class font-size, inline style, whitespace collapse, and resolved font style`() {
+        val calls = mutableListOf<Triple<String, Float, Pair<SvgFontFamily, Boolean>>>()
+        val recordingMetrics =
+            object : SvgTextMetrics {
+                override val chWidthEm = 0.6f
+                override val centralBaselineDyEm = 0.35f
+
+                override fun widthOf(
+                    text: String,
+                    fontSizePx: Float,
+                    fontFamily: SvgFontFamily,
+                    bold: Boolean,
+                    italic: Boolean,
+                ): Float {
+                    calls += Triple(text, fontSizePx, fontFamily to bold)
+                    val factor = if (fontFamily == SvgFontFamily.SANS_SERIF) 0.5f else 0.6f
+                    val weightBoost = if (bold) 1.1f else 1f
+                    return text.length * factor * weightBoost * fontSizePx
+                }
+            }
+
+        val markup =
+            """<svg viewBox="0 0 300 100"><style>""" +
+                """.small{font-size:10px}.sans{font-family:sans-serif}svg{font-size:15px;font-family:monospace}""" +
+                """</style>""" +
+                """<text x="0" y="20" textLength="45">
+                    abcde
+                </text>""" +
+                """<text x="0" y="50" class="sans" font-weight="bold" style="font-size: 20px" textLength="55">abcde</text>""" +
+                """</svg>"""
+
+        val rewritten = rewriteForAndroidSvg(markup, recordingMetrics)
+
+        assertNotNull(rewritten)
+        assertEquals(2, calls.size)
+        // First <text>: uses `svg` 15px (not `.small` 10px), collapses formatting indentation to `"abcde"`, monospace regular.
+        assertEquals(Triple("abcde", 15f, SvgFontFamily.MONOSPACE to false), calls[0])
+        // Second <text>: uses inline `font-size: 20px`, class `.sans` -> SANS_SERIF, bold = true.
+        assertEquals(Triple("abcde", 20f, SvgFontFamily.SANS_SERIF to true), calls[1])
+        // Both match their targetLength exactly (`5*0.6*15=45`, `5*0.5*1.1*20=55`), so neither is over-compressed.
+        assertFalse(rewritten!!, rewritten.contains("transform="))
+    }
+
+    @Test
+    fun `class-scoped white-space pre preserves whitespace only on matching elements`() {
+        val markup =
+            """<svg viewBox="0 0 200 60"><style>.pre { white-space: pre; }</style>""" +
+                """<text class="pre">a   b</text><text>c   d</text></svg>"""
+        val rewritten = rewriteForAndroidSvg(markup, GridMetrics)
+
+        assertNotNull(rewritten)
+        assertFalse(rewritten!!, rewritten.contains("""<svg font-family="system-ui" xml:space="preserve""""))
+        assertTrue(rewritten, rewritten.contains("""<text xml:space="preserve" class="pre">a   b</text>"""))
+        assertTrue(rewritten, rewritten.contains("""<text>c   d</text>"""))
+    }
+
     private suspend fun decodeVector(
         markup: String,
         size: Size,
@@ -402,7 +506,13 @@ class CompatSvgParserTest {
         override val chWidthEm = 0.6f
         override val centralBaselineDyEm = 0.35f
 
-        override fun widthOf(text: String, fontSizePx: Float) = text.length * chWidthEm * fontSizePx
+        override fun widthOf(
+            text: String,
+            fontSizePx: Float,
+            fontFamily: SvgFontFamily,
+            bold: Boolean,
+            italic: Boolean,
+        ) = text.length * chWidthEm * fontSizePx
     }
 
     /** A font where one glyph is wider than its column — Braille and box drawing on Android. */
@@ -410,8 +520,13 @@ class CompatSvgParserTest {
         override val chWidthEm = GridMetrics.chWidthEm
         override val centralBaselineDyEm = GridMetrics.centralBaselineDyEm
 
-        override fun widthOf(text: String, fontSizePx: Float) =
-            text.sumOf { if (it == '#') 2.0 else chWidthEm.toDouble() }.toFloat() * fontSizePx
+        override fun widthOf(
+            text: String,
+            fontSizePx: Float,
+            fontFamily: SvgFontFamily,
+            bold: Boolean,
+            italic: Boolean,
+        ) = text.sumOf { if (it == '#') 2.0 else chWidthEm.toDouble() }.toFloat() * fontSizePx
     }
 
     private fun fixture(name: String): String =
