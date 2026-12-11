@@ -7,11 +7,9 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.dropShadow
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.shadow.Shadow
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 
 /**
@@ -126,17 +124,28 @@ private const val DIVIDER_ALPHA = 0.6f
 val LocalPlazaLayers = staticCompositionLocalOf { plazaLayers(lightColorScheme(), darkTheme = false, einkMode = false) }
 
 /**
- * The ink every shadow in the app is drawn with: the neutral hue of the page at a very low alpha,
- * rather than black. Black at the same strength reads as dirt on a tinted page.
+ * The ink every shadow in the app is drawn with: the neutral hue of the page, rather than black.
+ * Black at the same strength reads as dirt on a tinted page.
  */
 private val ShadowInk = Color(0xFF172830)
 
+/** Softened [ShadowInk] for content cards; Android's hardware shadow scales alpha further on top. */
+private val CardShadowInk = ShadowInk.copy(alpha = 0.55f)
+
+private val CardShadowElevation = 2.dp
+private val FloatShadowElevation = 6.dp
+
 /**
- * A card's shadow — two layers, a tight contact shadow and a wide soft one, because a single blur
- * either looks like a smudge (wide) or like a border (tight).
+ * A card's shadow, rendered via platform hardware elevation ([Modifier.shadow]) rather than
+ * `Modifier.dropShadow`.
+ *
+ * `Modifier.dropShadow` rasterizes an offscreen `Alpha8` bitmap at the node's full pixel dimensions
+ * without a size cap; a tall card (such as a long opening post inside a `LazyColumn`) can allocate
+ * hundreds of megabytes and crash Android's `RecordingCanvas` (`trying to draw too large bitmap`).
+ * Hardware elevation allocates no offscreen bitmap and scales to arbitrary card heights.
  *
  * A plain function of [enabled] rather than a composable modifier: a caller reads
- * [PlazaLayers.shadows] once and passes it, which keeps this an ordinary chain of `dropShadow`s.
+ * [PlazaLayers.shadows] once and passes it.
  */
 fun Modifier.cardShadow(
     shape: Shape,
@@ -145,9 +154,13 @@ fun Modifier.cardShadow(
     if (!enabled) {
         this
     } else {
-        this
-            .dropShadow(shape, Shadow(radius = 2.dp, color = ShadowInk, offset = DpOffset(0.dp, 1.dp), alpha = 0.05f))
-            .dropShadow(shape, Shadow(radius = 18.dp, color = ShadowInk, offset = DpOffset(0.dp, 6.dp), alpha = 0.06f))
+        shadow(
+            elevation = CardShadowElevation,
+            shape = shape,
+            clip = false,
+            ambientColor = CardShadowInk,
+            spotColor = CardShadowInk,
+        )
     }
 
 /** One step above [cardShadow]: a FAB, a floating toolbar, a popup menu. */
@@ -158,7 +171,11 @@ fun Modifier.floatShadow(
     if (!enabled) {
         this
     } else {
-        this
-            .dropShadow(shape, Shadow(radius = 4.dp, color = ShadowInk, offset = DpOffset(0.dp, 2.dp), alpha = 0.12f))
-            .dropShadow(shape, Shadow(radius = 24.dp, color = ShadowInk, offset = DpOffset(0.dp, 10.dp), alpha = 0.16f))
+        shadow(
+            elevation = FloatShadowElevation,
+            shape = shape,
+            clip = false,
+            ambientColor = ShadowInk,
+            spotColor = ShadowInk,
+        )
     }
