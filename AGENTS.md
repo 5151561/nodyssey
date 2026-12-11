@@ -104,7 +104,7 @@ Before submitting, run the same gates as `.github/workflows/ci.yml`. After build
 ## Dependencies & Official APIs
 
 `gradle/libs.versions.toml` is the single source of truth for every version, and it is kept current
-on purpose: AGP 9.4.1 / Kotlin 2.4.20 / Compose BOM 2026.09.00 / Material 3 1.5.0-alpha29 /
+on purpose: AGP 9.5.3 / Kotlin 2.4.20 / Compose BOM 2026.09.00 / Material 3 1.5.0-alpha29 /
 Compose Multiplatform 1.13.0-alpha01 (Material 3 and the adaptive libraries are separate version lines,
 1.13.0-alpha01 and 1.3.0-rc01) / Navigation 3 / OkHttp 5 / Coil 3 / Room 2.8 / Paging 3.5 /
 coroutines 1.11 / kotlinx-datetime 0.8 / Ksoup 0.2, on JDK 21, compileSdk 37, minSdk 26, targetSdk 36. Never inline a version in a build
