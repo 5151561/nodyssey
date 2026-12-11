@@ -173,6 +173,21 @@ class PostConfigParserTest {
         assertEquals(3, requireNotNull(config.reactions[1L]).likeCount)
     }
 
+    @Test
+    fun `collects hot comment ids from comments hot flag`() {
+        val config =
+            parse(
+                postData =
+                """"comments":[""" +
+                    """{"commentId":1,"hot":false},""" +
+                    """{"commentId":2,"hot":true},""" +
+                    """{"commentId":3}""" +
+                    """]""",
+            )
+
+        assertEquals(setOf(2L), config.hotCommentIds)
+    }
+
     /** Unreadable JSON must not throw: the article is worth showing without the tallies. */
     @Test
     fun `a malformed blob yields an empty config`() {

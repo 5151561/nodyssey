@@ -88,6 +88,12 @@ object Selectors {
     const val CONTENT_INFO = "div.content-info"
     const val CONTENT_CATEGORY = "span.content-category a"
     const val CONTENT_FLOOR = "a.floor-link"
+
+    /**
+     * Empty marker element placed inside `div.floor-link-wrapper` beside [CONTENT_FLOOR] on hot
+     * comments (热评): `<div class="hot-badge"></div>`.
+     */
+    const val CONTENT_HOT_BADGE = "div.floor-link-wrapper .hot-badge"
     const val CONTENT_ARTICLE = "article.post-content"
     const val CONTENT_SIGNATURE = "div.signature"
 

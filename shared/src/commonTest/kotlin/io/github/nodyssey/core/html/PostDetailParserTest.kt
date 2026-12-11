@@ -2,6 +2,7 @@ package io.github.nodyssey.core.html
 
 import io.github.plaza.core.richtext.InlineNode
 import io.github.plaza.core.richtext.RichNode
+import kotlin.io.encoding.Base64
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -290,5 +291,73 @@ class PostDetailParserTest {
         val parsed = PostDetailParser.parse(html, postId = 1L, page = 2)
         assertNull(parsed.body)
         assertNull(parsed.isAwarded)
+    }
+
+    @Test
+    fun `marks hot comments from the live post fixture`() {
+        assertFalse(body.isHot)
+
+        val hot = detail.comments.first()
+        assertEquals(9727591L, hot.commentId)
+        assertEquals("#4", hot.floor)
+        assertTrue(hot.isHot)
+        assertTrue(detail.comments.drop(1).none { it.isHot })
+    }
+
+    @Test
+    fun `reads hot comment marker from markup without config blob`() {
+        val html =
+            """
+            <html><body>
+              <div class="nsk-post"><div class="content-item" data-comment-id="1">
+                <div class="floor-link-wrapper"><div class="hot-badge"></div><a class="floor-link">#0</a></div>
+                <article class="post-content"><p>主楼</p></article>
+              </div></div>
+              <ul class="comments">
+                <li class="content-item" data-comment-id="10">
+                  <div class="floor-link-wrapper"><div class="hot-badge"></div><a class="floor-link">#4</a></div>
+                  <article class="post-content"><p>热评</p></article>
+                </li>
+                <li class="content-item" data-comment-id="11">
+                  <div class="floor-link-wrapper"><a class="floor-link">#1</a></div>
+                  <article class="post-content"><p>普通回复</p></article>
+                </li>
+              </ul>
+            </body></html>
+            """.trimIndent()
+
+        val parsed = PostDetailParser.parse(html, postId = 1L, page = 1)
+        assertFalse(requireNotNull(parsed.body).isHot)
+        assertEquals(listOf(true, false), parsed.comments.map { it.isHot })
+    }
+
+    @Test
+    fun `reads hot comment flag from config blob without markup badge`() {
+        val configJson =
+            """{"postData":{"comments":[{"commentId":1,"hot":true},{"commentId":10,"hot":true},{"commentId":11,"hot":false}]}}"""
+        val encoded = Base64.encode(configJson.encodeToByteArray())
+        val html =
+            """
+            <html><body>
+              <script id="temp-script" type="application/json">$encoded</script>
+              <div class="nsk-post"><div class="content-item" data-comment-id="1">
+                <article class="post-content"><p>主楼</p></article>
+              </div></div>
+              <ul class="comments">
+                <li class="content-item" data-comment-id="10">
+                  <div class="floor-link-wrapper"><a class="floor-link">#4</a></div>
+                  <article class="post-content"><p>热评</p></article>
+                </li>
+                <li class="content-item" data-comment-id="11">
+                  <div class="floor-link-wrapper"><a class="floor-link">#1</a></div>
+                  <article class="post-content"><p>普通回复</p></article>
+                </li>
+              </ul>
+            </body></html>
+            """.trimIndent()
+
+        val parsed = PostDetailParser.parse(html, postId = 1L, page = 1)
+        assertFalse(requireNotNull(parsed.body).isHot)
+        assertEquals(listOf(true, false), parsed.comments.map { it.isHot })
     }
 }

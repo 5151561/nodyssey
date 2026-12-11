@@ -157,6 +157,7 @@ import io.github.nodyssey.ui.resources.page_jump_resume_title
 import io.github.nodyssey.ui.resources.post_author_joined_days
 import io.github.nodyssey.ui.resources.post_auto_paging
 import io.github.nodyssey.ui.resources.post_badge_awarded
+import io.github.nodyssey.ui.resources.post_badge_hot_comment
 import io.github.nodyssey.ui.resources.post_badge_original_poster
 import io.github.nodyssey.ui.resources.post_body_copied
 import io.github.nodyssey.ui.resources.post_body_empty
@@ -1841,6 +1842,12 @@ private fun CommentRow(
                         )
                         FloorBadges(comment)
                         UserNoteTag(comment.authorUid)
+                    }
+                    if (comment.isHot) {
+                        BadgeChip(
+                            text = stringResource(Res.string.post_badge_hot_comment),
+                            tone = BadgeTone.Warning,
+                        )
                     }
                     comment.floor?.let { FloorLabel(it) }
                 }

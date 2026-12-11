@@ -85,6 +85,7 @@
     <string name="post_badge_locked_level">%1$d 级可见</string>
     <string name="post_badge_private">仅自己可见</string>
     <string name="post_badge_original_poster">楼主</string>
+    <string name="post_badge_hot_comment">热评</string>
     <!-- Badge stack overflow chip (b1 §8: at most three chips, the rest fold into +N) -->
     <string name="post_badge_more">+%1$d</string>
     <!-- The header's edited marker, with and without the time the page gave for it -->

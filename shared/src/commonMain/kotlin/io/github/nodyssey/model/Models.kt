@@ -173,6 +173,13 @@ data class PostContent(
      * has quietly expired, whose only feedback would be a refusal after they had finished typing.
      */
     val isMine: Boolean = false,
+    /**
+     * Highlighted as a hot comment (热评) at the top of `ul.comments`.
+     *
+     * Comes from NodeSeek's empty `<div class="hot-badge"></div>` beside the floor link, with
+     * `__config__`'s `postData.comments[].hot` as a second source.
+     */
+    val isHot: Boolean = false,
 )
 
 /**

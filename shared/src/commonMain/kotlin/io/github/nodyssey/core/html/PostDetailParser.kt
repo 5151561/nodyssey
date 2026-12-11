@@ -115,6 +115,14 @@ object PostDetailParser {
             // Blob only. The markup says nothing about who is reading it, and a floor whose id we
             // could not read is one we could not address an edit to either.
             isMine = commentId != null && commentId in config.ownCommentIds,
+            // Either source will do: NodeSeek renders an empty `.hot-badge` beside the floor link
+            // and also sets `comments[].hot` in `__config__`. Comments only — the opening post is
+            // never a hot reply.
+            isHot =
+            !isBody && (
+                element.selectFirst(Selectors.CONTENT_HOT_BADGE) != null ||
+                    commentId in config.hotCommentIds
+                ),
         )
     }
 
