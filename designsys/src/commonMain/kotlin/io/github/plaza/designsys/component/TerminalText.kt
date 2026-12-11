@@ -72,9 +72,14 @@ internal data class TerminalCellAdjustments(
     val wideStyle: SpanStyle?,
     val brailleStyle: SpanStyle?,
     val boxDrawingStyle: SpanStyle?,
+    val wideLineStartStyle: SpanStyle? = null,
 ) {
     val isNoOp: Boolean
-        get() = wideStyle == null && brailleStyle == null && boxDrawingStyle == null
+        get() =
+            wideStyle == null &&
+                brailleStyle == null &&
+                boxDrawingStyle == null &&
+                wideLineStartStyle == null
 }
 
 @Composable
@@ -91,31 +96,135 @@ private fun rememberTerminalCellAdjustments(style: TextStyle): TerminalCellAdjus
                 letterSpacing = 0.sp,
             )
         val emPx = with(density) { measureSize.toPx() }.coerceAtLeast(1f)
-        val cellEm = measureAdvanceEm(textMeasurer, ZERO_SAMPLE, refStyle, emPx)
-        if (cellEm <= 0f) {
+        val cellPx = measureAdvancePx(textMeasurer, ZERO_SAMPLE, refStyle)
+        if (cellPx <= 0f) {
             TerminalCellAdjustments(wideStyle = null, brailleStyle = null, boxDrawingStyle = null)
         } else {
-            val wideEm = measureAdvanceEm(textMeasurer, WIDE_SAMPLE, refStyle, emPx)
-            val brailleEm = measureAdvanceEm(textMeasurer, BRAILLE_SAMPLE, refStyle, emPx)
-            val boxEm = measureAdvanceEm(textMeasurer, BOX_DRAWING_SAMPLE, refStyle, emPx)
+            val widePx = measureAdvancePx(textMeasurer, WIDE_SAMPLE, refStyle)
+            val braillePx = measureAdvancePx(textMeasurer, BRAILLE_SAMPLE, refStyle)
+            val boxPx = measureAdvancePx(textMeasurer, BOX_DRAWING_SAMPLE, refStyle)
+            val spacingPxPerEm = measureLetterSpacingPxPerEm(textMeasurer, refStyle, emPx)
+            val wideStyle =
+                cellStyleFor(actualEm = widePx / spacingPxPerEm, targetEm = cellPx * 2f / spacingPxPerEm)
+            val brailleStyle =
+                cellStyleFor(actualEm = braillePx / spacingPxPerEm, targetEm = cellPx / spacingPxPerEm)
+            val boxStyle =
+                cellStyleFor(actualEm = boxPx / spacingPxPerEm, targetEm = cellPx / spacingPxPerEm)
+            val wideLineStartStyle =
+                wideStyle?.let { measureLineStartStyle(textMeasurer, refStyle, it, cellPx, widePx) }
             TerminalCellAdjustments(
-                wideStyle = cellStyleFor(actualEm = wideEm, targetEm = cellEm * 2f),
-                brailleStyle = cellStyleFor(actualEm = brailleEm, targetEm = cellEm),
-                boxDrawingStyle = cellStyleFor(actualEm = boxEm, targetEm = cellEm),
+                wideStyle = wideStyle,
+                brailleStyle = brailleStyle,
+                boxDrawingStyle = boxStyle,
+                wideLineStartStyle = wideLineStartStyle,
             )
         }
     }
 }
 
-private fun measureAdvanceEm(
+private fun measureAdvancePx(
     textMeasurer: TextMeasurer,
     sample: String,
     style: TextStyle,
-    emPx: Float,
+): Float = measureLineWidthPx(textMeasurer, AnnotatedString(sample), style) / sample.length
+
+private fun measureLineWidthPx(
+    textMeasurer: TextMeasurer,
+    text: AnnotatedString,
+    style: TextStyle,
 ): Float {
-    val result = textMeasurer.measure(sample, style, softWrap = false, maxLines = 1)
-    val widthPx = (result.getLineRight(0) - result.getLineLeft(0)).coerceAtLeast(0f)
-    return widthPx / sample.length / emPx
+    val result = textMeasurer.measure(text, style, softWrap = false, maxLines = 1)
+    return (result.getLineRight(0) - result.getLineLeft(0)).coerceAtLeast(0f)
+}
+
+/**
+ * Measures how many pixels `1.0.em` of `letterSpacing` actually adds to a middle-of-line wide run.
+ *
+ * With integer glyph hinting (e.g. fractional `sp` sizes on Android), the engine's effective em
+ * basis for `LetterSpacingSpanEm` can differ slightly from `fontSize.toPx()`; calibrating against
+ * a real probe prevents per-glyph rounding drift across wide tables.
+ */
+private fun measureLetterSpacingPxPerEm(
+    textMeasurer: TextMeasurer,
+    style: TextStyle,
+    fallbackEmPx: Float,
+): Float {
+    val plain = measureLineWidthPx(textMeasurer, AnnotatedString("0${WIDE_SAMPLE}0"), style)
+    val spaced =
+        measureLineWidthPx(
+            textMeasurer,
+            buildAnnotatedString {
+                append("0")
+                pushStyle(SpanStyle(letterSpacing = SPACING_PROBE_EM.em))
+                append(WIDE_SAMPLE)
+                pop()
+                append("0")
+            },
+            style,
+        )
+    val pxPerEm = (spaced - plain) / WIDE_SAMPLE.length / SPACING_PROBE_EM
+    return if (pxPerEm > 0f) pxPerEm else fallbackEmPx
+}
+
+/**
+ * Compensates for the leading advance lost when a line begins with a `letterSpacing`-padded wide
+ * glyph.
+ *
+ * Android's Minikin splits `letterSpacing` symmetrically (`+L/2` left and `+L/2` right) and drops
+ * the leading `+L/2` at column 0, shifting CJK-leading rows left relative to ASCII-leading rows
+ * (e.g. `代理：` vs `Tor：`). Expanding only the column-0 glyph by the measured loss (~8%) keeps it
+ * flush left, preserves identical spacing to column 1, and avoids `ParagraphStyle` breaks.
+ */
+private fun measureLineStartStyle(
+    textMeasurer: TextMeasurer,
+    style: TextStyle,
+    wideStyle: SpanStyle,
+    cellPx: Float,
+    widePx: Float,
+): SpanStyle? {
+    if (!wideStyle.letterSpacing.isEm || wideStyle.letterSpacing.value <= 0f || widePx <= 0f) return null
+    val midPx =
+        measureLineWidthPx(
+            textMeasurer,
+            buildAnnotatedString {
+                append("0")
+                pushStyle(wideStyle)
+                append(WIDE_CHAR)
+                pop()
+                append("0")
+            },
+            style,
+        ) - cellPx * 2f
+    val startPx =
+        measureLineWidthPx(
+            textMeasurer,
+            buildAnnotatedString {
+                pushStyle(wideStyle)
+                append(WIDE_CHAR)
+                pop()
+                append("0")
+            },
+            style,
+        ) - cellPx
+    val lossPx = midPx - startPx
+    if (lossPx <= cellPx * CELL_ADJUST_EPSILON_EM) return null
+    val initialScaleX = (widePx + lossPx) / widePx
+    val probeStyle = wideStyle.copy(textGeometricTransform = TextGeometricTransform(scaleX = initialScaleX))
+    val probedStartPx =
+        measureLineWidthPx(
+            textMeasurer,
+            buildAnnotatedString {
+                pushStyle(probeStyle)
+                append(WIDE_CHAR)
+                pop()
+                append("0")
+            },
+            style,
+        ) - cellPx
+    val gainPx = probedStartPx - startPx
+    if (gainPx <= 0f) return null
+    val refinedScaleX = 1f + (initialScaleX - 1f) * (lossPx / gainPx)
+    return wideStyle.copy(textGeometricTransform = TextGeometricTransform(scaleX = refinedScaleX))
 }
 
 /**
@@ -174,11 +283,20 @@ private fun AnnotatedString.Builder.appendCellAdjustmentSpans(
     while (index < text.length) {
         val codePoint = TerminalColumns.codePointAt(text, index)
         val step = TerminalColumns.charCount(codePoint)
+        val atLineStart = index == 0 || text[index - 1] == '\n'
         val style =
             when {
-                TerminalColumns.cellsOf(codePoint) == 2 -> adjustments.wideStyle
+                TerminalColumns.cellsOf(codePoint) == 2 ->
+                    if (atLineStart && adjustments.wideLineStartStyle != null) {
+                        adjustments.wideLineStartStyle
+                    } else {
+                        adjustments.wideStyle
+                    }
+
                 codePoint in BRAILLE_START..BRAILLE_END -> adjustments.brailleStyle
+
                 codePoint in BOX_DRAWING_START..BLOCK_ELEMENTS_END -> adjustments.boxDrawingStyle
+
                 else -> null
             }
         if (style != runStyle) {
@@ -197,7 +315,9 @@ private fun AnnotatedString.Builder.appendCellAdjustmentSpans(
 
 private const val DEFAULT_MEASURE_SIZE_SP = 12f
 private const val CELL_ADJUST_EPSILON_EM = 0.01f
+private const val SPACING_PROBE_EM = 0.2f
 private const val ZERO_SAMPLE = "0000000000"
+private const val WIDE_CHAR = "\u4E2D"
 private const val WIDE_SAMPLE = "\u4E2D\u4E2D\u4E2D\u4E2D\u4E2D\u4E2D\u4E2D\u4E2D\u4E2D\u4E2D"
 private const val BRAILLE_SAMPLE = "\u28FF\u28FF\u28FF\u28FF\u28FF\u28FF\u28FF\u28FF\u28FF\u28FF"
 private const val BOX_DRAWING_SAMPLE = "\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500"

@@ -73,4 +73,34 @@ class TerminalGridTest {
         assertEquals(3, result.spanStyles[1].end)
         assertEquals(wideStyle, result.spanStyles[1].item)
     }
+
+    @Test
+    fun `wideLineStartStyle applies only to the leading 2-cell glyph of a line`() {
+        val wideStyle = SpanStyle(letterSpacing = 0.2f.em)
+        val lineStartStyle =
+            wideStyle.copy(textGeometricTransform = TextGeometricTransform(scaleX = 1.08f))
+        val adjustments =
+            TerminalCellAdjustments(
+                wideStyle = wideStyle,
+                brailleStyle = null,
+                boxDrawingStyle = null,
+                wideLineStartStyle = lineStartStyle,
+            )
+        val text = "代理：   否\nTor：   否\n\n服务器： 是"
+        val result = buildTerminalAnnotatedString(text, emptyList(), adjustments)
+        val byRange = result.spanStyles.associate { (it.start until it.end) to it.item }
+
+        // Line 0 ("代理：   否"): char 0 gets lineStartStyle, chars 1..2 get wideStyle, mid-line "否" gets wideStyle.
+        assertEquals(lineStartStyle, byRange[0 until 1])
+        assertEquals(wideStyle, byRange[1 until 3])
+        assertEquals(wideStyle, byRange[6 until 7])
+        // Line 1 ("Tor：   否"): starts with ASCII, so "：" and "否" both get wideStyle.
+        val torColon = text.indexOf("Tor：") + 3
+        assertEquals(wideStyle, byRange[torColon until torColon + 1])
+        // Line 3 ("服务器： 是"): char 0 ("服") gets lineStartStyle, "务器：" gets wideStyle.
+        val line3Start = text.indexOf("服务器")
+        assertEquals(lineStartStyle, byRange[line3Start until line3Start + 1])
+        assertEquals(wideStyle, byRange[line3Start + 1 until line3Start + 4])
+        assertEquals(0, result.paragraphStyles.size)
+    }
 }

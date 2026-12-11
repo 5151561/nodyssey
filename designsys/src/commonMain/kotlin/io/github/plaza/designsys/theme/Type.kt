@@ -203,6 +203,7 @@ val CodeStyle =
         fontFamily = FontFamily.Monospace,
         fontSize = 13.sp,
         lineHeight = 20.sp,
+        letterSpacing = 0.sp,
     )
 
 /**

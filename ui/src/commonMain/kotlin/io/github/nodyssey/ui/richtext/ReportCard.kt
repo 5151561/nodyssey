@@ -419,6 +419,7 @@ internal val ReportTerminalStyle =
         fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
         fontSize = 12.sp,
         lineHeight = 18.sp,
+        letterSpacing = 0.sp,
     )
 
 /**
