@@ -1,8 +1,9 @@
 package io.github.nodyssey.ui.viewer
 
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animate
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.rememberTransformableState
@@ -39,20 +40,29 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.isSpecified
+import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.toSize
+import androidx.compose.ui.util.lerp
 import coil3.compose.AsyncImagePainter
 import coil3.compose.LocalPlatformContext
 import coil3.compose.rememberAsyncImagePainter
@@ -83,6 +93,8 @@ import io.github.plaza.designsys.image.diagnoseImageFailure
 import io.github.plaza.designsys.image.preferDiskCache
 import io.github.plaza.designsys.theme.Spacing
 import io.github.plaza.designsys.theme.TABULAR_FIGURES
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import kotlin.math.abs
 
@@ -115,6 +127,7 @@ fun ImageViewerScreen(
     val shareText = rememberShareText()
     val pagerState = rememberPagerState(initialPage = initialIndex.coerceIn(0, urls.lastIndex)) { urls.size }
     var zoomed by remember { mutableStateOf(false) }
+    var multiTouch by remember { mutableStateOf(false) }
 
     val notice =
         when (saveOutcome) {
@@ -132,13 +145,14 @@ fun ImageViewerScreen(
     ) {
         HorizontalPager(
             state = pagerState,
-            userScrollEnabled = !zoomed,
+            userScrollEnabled = !zoomed && !multiTouch,
             modifier = Modifier.fillMaxSize(),
         ) { page ->
             ZoomableImage(
                 url = urls[page],
                 onDismiss = onClose,
                 onZoomChange = { isZoomed -> if (page == pagerState.currentPage) zoomed = isZoomed },
+                onMultiTouchChange = { active -> if (page == pagerState.currentPage) multiTouch = active },
             )
         }
 
@@ -266,10 +280,13 @@ private fun ZoomableImage(
     url: String,
     onDismiss: () -> Unit,
     onZoomChange: (Boolean) -> Unit,
+    onMultiTouchChange: (Boolean) -> Unit,
 ) {
     var scale by remember(url) { mutableFloatStateOf(1f) }
     var offset by remember(url) { mutableStateOf(Offset.Zero) }
     var dragY by remember(url) { mutableFloatStateOf(0f) }
+    var multiTouch by remember(url) { mutableStateOf(false) }
+    var viewportSize by remember(url) { mutableStateOf(IntSize.Zero) }
     var retryToken by remember(url) { mutableIntStateOf(0) }
     // Opening the viewer is already a deliberate act, but a skipped image is skipped here too — the
     // user has to say so once, and only then does this one image get to use mobile data.
@@ -291,6 +308,9 @@ private fun ZoomableImage(
                 .build()
         }
     val dismissDragThresholdPx = with(LocalDensity.current) { DISMISS_DRAG_THRESHOLD.toPx() }
+    val spatialSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+    val coroutineScope = rememberCoroutineScope()
+    var animationJob by remember(url) { mutableStateOf<Job?>(null) }
 
     /*
      * `canPan` is the whole reason this is not `detectTransformGestures`: that detector consumes every
@@ -300,38 +320,90 @@ private fun ZoomableImage(
      * the reason the comment explaining it is now four lines instead of six.
      */
     val transform =
-        rememberTransformableState { _, zoomChange, panChange, _ ->
-            scale = (scale * zoomChange).coerceIn(1f, MAX_SCALE)
-            offset = if (scale > 1f) offset + panChange else Offset.Zero
-            onZoomChange(scale > 1f)
+        rememberTransformableState { centroid, zoomChange, panChange, _ ->
+            animationJob?.cancel()
+            val (nextScale, nextOffset) =
+                applyZoomTransform(
+                    currentScale = scale,
+                    currentOffset = offset,
+                    centroid = centroid,
+                    zoomChange = zoomChange,
+                    panChange = panChange,
+                    containerSize = viewportSize.toSize(),
+                )
+            scale = nextScale
+            offset = nextOffset
+            onZoomChange(nextScale > 1f)
         }
-
-    val animatedScale by animateFloatAsState(
-        targetValue = scale,
-        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
-        label = "viewer-scale",
-    )
 
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .onSizeChanged { viewportSize = it }
+            // Observe multi-touch on the initial pass so `detectVerticalDragGestures` and the
+            // parent `HorizontalPager` yield immediately when a second finger lands, preventing a
+            // staggered pinch from being hijacked as a vertical dismiss or page swipe.
+            .pointerInput(url) {
+                awaitEachGesture {
+                    do {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val pressed = event.changes.count { it.pressed }
+                        if (pressed >= 2 && !multiTouch) {
+                            multiTouch = true
+                            dragY = 0f
+                            onMultiTouchChange(true)
+                        }
+                    } while (pressed > 0)
+                    if (multiTouch) {
+                        multiTouch = false
+                        onMultiTouchChange(false)
+                    }
+                }
+            }
             .pointerInput(url) {
                 detectTapGestures(
-                    onDoubleTap = {
-                        scale = if (scale > 1f) 1f else DOUBLE_TAP_SCALE
-                        offset = Offset.Zero
-                        onZoomChange(scale > 1f)
+                    onDoubleTap = { tapOffset ->
+                        animationJob?.cancel()
+                        val startScale = scale
+                        val startOffset = offset
+                        val (targetScale, targetOffset) =
+                            doubleTapTarget(
+                                currentScale = startScale,
+                                tapOffset = tapOffset,
+                                containerSize = viewportSize.toSize(),
+                            )
+                        onZoomChange(targetScale > 1f)
+                        animationJob =
+                            coroutineScope.launch {
+                                animate(
+                                    initialValue = 0f,
+                                    targetValue = 1f,
+                                    animationSpec = spatialSpec,
+                                ) { progress, _ ->
+                                    val nextScale = lerp(startScale, targetScale, progress).coerceIn(1f, MAX_SCALE)
+                                    val effectiveProgress =
+                                        if (targetScale != startScale) {
+                                            (nextScale - startScale) / (targetScale - startScale)
+                                        } else {
+                                            progress
+                                        }
+                                    scale = nextScale
+                                    offset = lerp(startOffset, targetOffset, effectiveProgress)
+                                }
+                            }
                     },
                 )
-            }.transformable(state = transform, canPan = { scale > 1f })
-            .pointerInput(url, scale > 1f) {
-                if (scale > 1f) return@pointerInput
+            }.transformable(state = transform, canPan = { scale > 1f || multiTouch })
+            .pointerInput(url, scale > 1f || multiTouch) {
+                if (scale > 1f || multiTouch) return@pointerInput
                 detectVerticalDragGestures(
                     onDragEnd = {
                         if (abs(dragY) > dismissDragThresholdPx) onDismiss() else dragY = 0f
                     },
                     onDragCancel = { dragY = 0f },
-                ) { _, delta -> dragY += delta }
+                ) { _, delta ->
+                    if (!multiTouch) dragY += delta
+                }
             },
         contentAlignment = Alignment.Center,
     ) {
@@ -365,8 +437,8 @@ private fun ZoomableImage(
                             .fillMaxSize()
                             .padding(horizontal = Spacing.sm)
                             .graphicsLayer(
-                                scaleX = animatedScale,
-                                scaleY = animatedScale,
+                                scaleX = scale,
+                                scaleY = scale,
                                 translationX = offset.x,
                                 translationY = offset.y + dragY,
                             ),
@@ -375,6 +447,52 @@ private fun ZoomableImage(
         }
     }
 }
+
+/**
+ * Applies a pinch/pan delta around [centroid] (in viewport coordinates) so the pixel under the
+ * user's fingers stays anchored.
+ */
+internal fun applyZoomTransform(
+    currentScale: Float,
+    currentOffset: Offset,
+    centroid: Offset,
+    zoomChange: Float,
+    panChange: Offset,
+    containerSize: Size,
+    minScale: Float = 1f,
+    maxScale: Float = MAX_SCALE,
+): Pair<Float, Offset> {
+    val nextScale = (currentScale * zoomChange).coerceIn(minScale, maxScale)
+    if (nextScale <= minScale) return minScale to Offset.Zero
+    val scaleFactor = nextScale / currentScale
+    val center = Offset(containerSize.width / 2f, containerSize.height / 2f)
+    val focalOffset = if (centroid.isSpecified) centroid - center else Offset.Zero
+    val nextOffset = (currentOffset - focalOffset) * scaleFactor + focalOffset + panChange
+    return nextScale to nextOffset
+}
+
+/**
+ * Computes the double-tap target `(scale, offset)`: resets to 1× centred when already zoomed, or
+ * zooms to [doubleTapScale] anchored at [tapOffset].
+ */
+internal fun doubleTapTarget(
+    currentScale: Float,
+    tapOffset: Offset,
+    containerSize: Size,
+    doubleTapScale: Float = DOUBLE_TAP_SCALE,
+): Pair<Float, Offset> =
+    if (currentScale > 1f) {
+        1f to Offset.Zero
+    } else {
+        applyZoomTransform(
+            currentScale = 1f,
+            currentOffset = Offset.Zero,
+            centroid = tapOffset,
+            zoomChange = doubleTapScale,
+            panChange = Offset.Zero,
+            containerSize = containerSize,
+        )
+    }
 
 @Composable
 private fun ImageFailure(
