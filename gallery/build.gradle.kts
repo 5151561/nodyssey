@@ -22,9 +22,6 @@ kotlin {
 
             // The Markdown reader, so the renderer below is fed the same way the app feeds it rather
             // than from a hand-built node tree that only proves the renderer draws what it is given.
-            //
-            // `:richtext` and not `:shared` since step D1: a component gallery used to resolve SQLite,
-            // Paging and a network layer to draw a paragraph, which is what that lockfile said.
             implementation(project(":richtext"))
         }
 

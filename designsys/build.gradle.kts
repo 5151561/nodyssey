@@ -11,19 +11,9 @@ plugins {
 }
 
 kotlin {
-    // The desktop JVM, and the reason it is here is that it is the cheapest possible proof: this
-    // module is 6,600 lines of Compose that used to be unable to compile for anything but Android,
-    // and a target needing no Mac, no simulator and no toolchain beyond the JDK already in use is
-    // enough to find out whether that is still true. See `docs/kmp-migration-plan.md` §5, step B3.
+    // Used by the desktop gallery and its headless tests.
     jvm()
 
-    // The Apple targets. macOS is already answered by the JVM above — that is the target
-    // `:gallery` runs — while iOS has no substitute at all, so these two are it.
-    //
-    // D3a declared the device arch alone, because what an unlaunchable module gets from a target is a
-    // compiler that refuses `java.text.BreakIterator` in a source set claiming to be neutral, and one
-    // arch is enough for that. D3b adds the simulator: it is where the shell actually runs, and every
-    // module under it has to publish a variant for the arch the shell links against.
     iosArm64()
     iosSimulatorArm64()
 
@@ -62,11 +52,6 @@ kotlin {
         commonMain.dependencies {
             // `api` because `rememberTerminalText` takes `AnsiSpan` in its signature and `RichContent`
             // takes a `RichNode`: a consumer building either has to be able to name the type.
-            //
-            // `:richtext` and not `:shared`, which is what this line said between steps B2 and D1.
-            // Six symbols is all this module ever imported from below it, all of them in these two
-            // packages — and the rest of `:shared` is a network layer, Room and Paging, which
-            // `:gallery` was resolving in order to draw a paragraph.
             api(project(":richtext"))
 
             // Compose Multiplatform rather than androidx, which is the change that made this module
@@ -89,11 +74,6 @@ kotlin {
             // exists now that the function it wraps is multiplatform.
             implementation(libs.compose.ui.backhandler)
 
-            // `Res` and the generated string accessors. The 44 strings this module owns were
-            // `src/main/res/values/strings.xml` and are now `commonMain/composeResources/values`:
-            // same file, same names, read through a generated Kotlin object instead of a generated
-            // `R`. The app's own 1,056 went the same way in step D1 and live in `:ui`; nothing here
-            // reaches them, and nothing there reaches these.
             implementation(libs.compose.components.resources)
 
             // The seed-colour scheme generator. `implementation`, not `api`: a caller hands

@@ -1,17 +1,6 @@
-# 架构与 MAD 现代化
+# 架构约定
 
-首次评估：2026-07-25 · 最近复核：2026-08-25 · 范围：**全仓八个模块**（`:app` / `:iosapp` / `:ui` / `:shared` / `:designsys` / `:richtext` / `:gallery` / `:smoke`）· 基线：Android 官方架构指南 + Now in Android
-
-这份文档记录**架构约定**和**为什么这么定**。改架构前先读这里；新增代码违反这里的约定，要么改代码，要么先改这份文档。模块边界与各模块职责的权威描述在 [`AGENTS.md`](../AGENTS.md)，KMP 拆分的过程与决策在 [`kmp-migration-plan.md`](kmp-migration-plan.md)——本文不重复它们，只记录跨模块都要守的约定。
-
-当前状态：阶段一至四完成，KMP 拆分（A、B、D 系列）完成，iOS shell 可在模拟器运行。当前工作区约
-1,500+ 条 JVM/Robolectric/桌面测试；Room/Paging 离线优先、离线下载引擎、WorkManager（含
-WorkerFactory 构造注入）、CI 门禁（含 R8 minified 冒烟与依赖锁定）均已接入。
-2026-08-25 的全项目 MAD 体检结论与整改进度见下文第 3 节。
-
-功能是否真的可用以 [`implementation-status.md`](implementation-status.md) 为准；设计画板完成度不作为实现证据。
-
----
+模块职责与工程规则见 [AGENTS.md](../AGENTS.md)，平台差异见 [跨平台维护说明](kmp-migration-plan.md)，功能范围见 [实现状态](implementation-status.md)。
 
 ## 1. 核心约定（不可协商的四条）
 
@@ -36,11 +25,7 @@ WorkerFactory 构造注入）、CI 门禁（含 R8 minified 冒烟与依赖锁�
 负责。** 对帖子链路而言，这不是“加个缓存”，而是把数据所有权从 ViewModel 搬到数据库：ViewModel
 不再持有帖子列表，`PostListUiState` 里连 `posts` 字段都没有了。
 
-**反面教材**（本项目真实发生过）：`CategoryRepository` 最初用 `private var cached: List<Board>?` 缓存。
-那是一个不可观察、非线程安全的手工缓存——刷新之后谁拿到新值取决于调用顺序。先改成 `StateFlow` + `Mutex`，
-阶段二再改成 Room 表。
-
-> 设置类数据尤其要守死这条。设置被复制进 ViewModel 字段或 `object` 单例，是"改了设置有的地方生效有的地方不生效"的唯一成因。
+版块列表直接观察 Room 的 `boards` 表。Repository 再保存一份可变列表会让刷新结果依赖调用顺序。
 
 ### 1.2 单向数据流（UDF）
 
@@ -92,8 +77,6 @@ WorkerFactory 构造注入）、CI 门禁（含 R8 minified 冒烟与依赖锁�
 
 ## 2. 分层
 
-层与模块自 KMP 拆分（步骤 A5–A7、D1）起对齐：一层基本就是一个模块。
-
 ```
 :app / :iosapp   平台壳。Activity/入口、DI 容器组装、WorkManager/BGTaskScheduler、
                  通知、图片选择器——命名平台而不是命名屏幕的那些部分
@@ -143,9 +126,7 @@ WorkerFactory 构造注入）、CI 门禁（含 R8 minified 冒烟与依赖锁�
 - **一次性迁移**：旧版本只有 nodeimage 一家，Key 存在自己的 `nodeimage` 文件里的 `api-key`。
   `LegacyNodeImageKeyMigration` 把它搬进新库一次，否则升级等于把已经配好的人全部断开，
   而他们第一次听说这事会是在写帖子写到一半配图失败的时候。
-- **它们共用一个自己的 `OkHttpClient`，不复用 `AppContainer.okHttpClient`。** 后者挂着 WebView 的
-  cookie jar，并且给每个没写 Referer 的请求补上 `Referer: nodeseek.com`。把这两样发给一个
-  我们交了 API Key 的第三方主机，等于白送它一份与它无关的浏览会话信息。
+- **图床使用独立客户端。** Android 的图床请求不携带论坛 Cookie，也不自动补论坛 Referer。
   连接池是共享的——连接池本来就按 host 分桶，不会串。
 - 错误类型也是分开的（`ImageHostError`，不是 `NodeSeekError`）：NodeSeek 的 401 意思是
   "去论坛登录"，图床的 401 意思是"你的凭证不对"，把后者导去论坛登录页是帮倒忙。
@@ -167,9 +148,7 @@ WorkerFactory 构造注入）、CI 门禁（含 R8 minified 冒烟与依赖锁�
 **应用内更新约定（github.com）**：
 - 分发渠道就是本项目的 GitHub Releases，所以「更新」= 下载那个 Release 上的签名 APK 并交给系统
   安装器。数据层在 `data/update/`，纯粹的版本号比较在 `core/update/VersionNames.kt`。
-- **第三个 `OkHttpClient`。** 理由和图床那条一样：`AppContainer.okHttpClient` 挂着 WebView 的
-  cookie jar 并补 `Referer: nodeseek.com`，这两样发给 GitHub 都没道理。User-Agent 这里写的是
-  `Nodyssey/<版本>`——自报家门是礼貌，而这里没有需要伪装成浏览器的挑战。
+- 更新检查和 APK 下载使用独立的 `OkHttpClient`，只发送应用自己的 User-Agent，不携带论坛 Cookie 和 Referer。
 - **不碰 `api.github.com`，读自己发布的静态清单。** 「有没有新版」最顺手的写法是
   `GET /repos/<repo>/releases/latest`，这条路走过，也正是它把这件事教明白的：匿名调用是
   **每 IP** 60 次/小时，和同一个 NAT、同一个代理出口后面的所有客户端共享，所以一台一整天没问过
@@ -298,184 +277,11 @@ WorkerFactory 构造注入）、CI 门禁（含 R8 minified 冒烟与依赖锁�
 
 ---
 
-## 3. 现状评估
+## 3. 常见修改
 
-按官方十个维度。`适用性 / 成熟度(0-4) / 置信度`。括号里是阶段二、三之前的分数。
-
-| # | 维度 | 适用性 | 成熟度 | 置信度 | 说明 |
-|---|---|---|---|---|---|
-| 1 | 架构、状态、职责边界 | 适用 | **4**（3） | 高 | SSOT 全部落到 Room；ViewModel 不再持有内容 |
-| 2 | 模块化与依赖边界 | 部分适用 | **3** | 中 | 已拆出 `:designsys`、`:core` 与 `:shared`，共享层不含站点类型由编译器保证；`:app` 内部仍无约束防止 ui→data 直连 |
-| 3 | Kotlin、协程、生命周期、DI | 适用 | **3** | 高 | 构造器注入、dispatcher 与时钟均可替换、取消语义正确 |
-| 4 | 数据、同步、后台任务 | 适用 | **3**（1） | 高 | Room + Paging 3 离线优先；WorkManager 轮询未读并按设置投递系统通知 |
-| 5 | UI、Compose、导航、设计系统 | 适用 | **3** | 高 | Compose + M3 + Nav3；批次 F 与主要一、二级页已落地，部分写操作仍待接入 |
-| 6 | 自适应、无障碍、本地化 | 适用 | **2** | 中 | 字符串外置、语义标题/按钮与自适应导航已覆盖；仍需真机验证 200% 字号和 TalkBack |
-| 7 | 测试、静态质量、CI | 适用 | **4**（2） | 高 | 当前工作区有 409 个 JVM/Robolectric 测试；CI + spotless + lint 门禁齐全 |
-| 8 | 性能、可靠性、可观测性 | 适用 | **1** | 中 | 无 baseline profile、无 benchmark、无崩溃上报 |
-| 9 | 工具链、构建、依赖治理 | 适用 | **3**（2） | 高 | version catalog + `gradle.lockfile` 锁定传递依赖 + CI 复现构建 |
-| 10 | 安全、隐私、发布完整性 | 适用 | **3**（2） | 中 | 会话缓存隔离；认证 WebView 域白名单；Cookie/Room 缓存不进入备份 |
-
-### 已修复的问题
-
-| 严重度 | 问题 | 修复 |
-|---|---|---|
-| **P1** | `runCatching` 吞掉 `CancellationException`，下拉刷新打断分页时会闪出假错误 | `runCatchingExceptCancellation` + 回归测试 |
-| **P1** | `ServiceLocator` 全局单例导致 ViewModel 完全无法测试 | `AppContainer` 接口 + 构造器注入 |
-| **P1** | 零持久化：离线全白，返回列表必重新请求且丢失位置 | Room 为 SSOT + Paging 3 `RemoteMediator`（阶段二） |
-| **P1** | 退出或 Cookie 失效后，Room 仍可能向未登录 UI 暴露登录态缓存 | `cache_session` 会话标记 + 读取前对齐 + 事务清理 |
-| **P1** | 刷新详情第 1 页时删除后续评论，却保留旧 `loadedPages`，下一次追加会跳页 | 第 1 页替换时把连续页游标重置为 1 + 回归测试 |
-| **P1** | 帖子作者控制的外链进入启用 JavaScript/Cookie 的认证 WebView | WebView 精确域白名单；普通外链/图片改走系统浏览器 |
-| **P2** | 数据层生产中文 UI 文案 | `NodeSeekError` 密封接口 + strings.xml |
-| **P2** | `CategoryRepository` 用非线程安全的 `var` 手工缓存 | 先 `StateFlow` + `Mutex`，阶段二改为 `boards` 表 |
-| **P2** | jsoup 解析跑在 IO 线程池 | 解析移到 `dispatchers.default` |
-| **P2** | WebView 目录误写为 backup `file` 域，实际 Cookie 位于数据根目录 | 两套规则都排除 `root/app_webview`；Room 缓存排除整个 `database` 域 |
-| **P2** | 无 CI、无格式化门禁 | GitHub Actions：锁文件 + spotless + 单测 + lint + assemble + schema 一致性 |
-| **P2** | 未读数必须打开 App 才刷新 | WorkManager 周期轮询 + 网络约束 + 免打扰 + Android 通知渠道 |
-| **P2** | 隐私协议直接用 WebView 承载 | `/termsofservice` 解析为原生标题、段落和列表；WebView 只作加载/解析失败降级 |
-| **P3** | 切换版块时旧响应可能污染新列表 | 先 `requestedSlug` 守卫，阶段二改为 `flatMapLatest` 换流（守卫随之删除） |
-| **P3** | 登录页 WebView 硬编码中文 "关闭" | 改用 `R.string.action_close`（由 lint `UnusedResources` 暴露） |
-| **P3** | 表情图片 `contentDescription` 可能为 null，读屏器读不出 | 回退到 `R.string.image_description_sticker` |
-
-**阶段二、三期间在真机上发现并修掉的 bug**（单测当时全绿，是设备验证抓到的）：
-
-| 严重度 | 问题 | 修复 |
-|---|---|---|
-| **P2** | 离线打开没缓存的帖子，屏幕上只有报错，帖子却被标成已读、在列表里变灰 | "已读"改为由 Room 内容流的非空发射触发，而不是"打开了这个屏幕" |
-
-> 这条值得单独记：`markThreadRead` 原来放在"打开屏幕"和"抓取成功"两处，看起来覆盖全了，
-> 实际漏了"抓取失败但有缓存"、多算了"抓取失败且无缓存"。
-> 判据换成**内容真的到了屏幕上**之后，三种情况自然都对了——
-> 因为那正是"已读"的定义。回归测试：`PostDetailViewModelTest` 里那两条。
-
-### 待办（按优先级）
-
-| 严重度 | 问题 | 计划 |
-|---|---|---|
-| **P2** | `:app` 内部没有编译期约束防止 `ui/` 直连 `data/` | `:core`（网络基座与更新检查）与 `:shared`（domain model 与站点解析）已拆出，Room 仍在 `:app`；再往下要拆 `:data` / `:feature:*` |
-| **P2** | 修改邮箱与绑定 Telegram 只能转网页（Turnstile 与 Telegram 登录挂件） | 想原生化就得在 WebView 里跑挂件并把令牌回传；在此之前保持明确交接，不做能提交却必然失败的表单 |
-| **P3** | 未验证字号缩放 200% 与 TalkBack | 用真实设备和至少一台大屏设备做发布前验收 |
-| **P3** | 邀请码购买只有网页闭环 | 有可靠契约后原生化，接入前保留明确网页交接。星辰转账已按这条路走完（`payment-prepare` / `send`） |
-| **P3** | 无 baseline profile / macrobenchmark | 有真实卡顿反馈后再做，不预先优化 |
-| **P3** | 无崩溃上报 | 发布前再定，涉及隐私取舍 |
-
----
-
-## 4. 分阶段路线图
-
-### 阶段一 ✅ 已完成
-
-移除全局单例；构造器注入 + `AppContainer`；`AppDispatchers` 可替换；类型化错误 + 字符串外置；
-设置 SSOT（DataStore）；`CategoryRepository` 改为可观察 SSOT；修正取消语义；
-Route/Screen 拆分 + Preview；ViewModel 测试（含两个回归用例）。
-
-**验收**：26 个 JVM 测试通过；模拟器实跑正常；无全局可变状态。
-
-### 阶段二 ✅ 已完成 — 离线优先
-
-- Room 9 张表（当前 schema 版本 5）：`boards` / `posts` / `feed_positions` / `feed_remote_keys` /
-  `post_details` / `post_comments` / `post_read_marks` / `cache_session` / `self_profile`。
-  schema 随代码入库（`app/schemas/`），CI 校验一致性。
-- 列表改 Paging 3 + `FeedRemoteMediator`。mediator 只往 Room 写，Room 失效 PagingSource，UI 自己更新。
-- 已读标记 + "N 条新回复"角标；已读帖子标题变灰。
-- **原先写的阻塞条件（等 KSP）已不存在**：KSP2 改用独立版本号；Room 直接用 KSP，没引入 kapt。
-
-**验收**（在模拟器上实测，不是推演）：
-- 飞行模式冷启动，版块条和 98 条帖子全部从 Room 渲染，没有白屏。
-- 飞行模式下打开之前读过的帖子，正文、引用、楼层、头像齐全（头像来自 Coil 的磁盘缓存）。
-- 5 分钟缓存窗口内返回列表不发请求（`SKIP_INITIAL_REFRESH`），因此位置不丢。
-
-两个设计上值得记住的点：
-
-- **帖子身份和"在哪个流里"是分开的两张表。** 同一个帖子会同时出现在综合页和它自己的版块页，
-  回复数还一直在变。如果行存在流里面，就会存两份、然后两份不一致。
-- **流内顺序是一列显式的 `sortIndex`，不是插入顺序。** NodeSeek 按最后活跃排序，
-  这个顺序推导不出来。追加时 `feed_positions` 用 `IGNORE` 而不是 `REPLACE`：
-  第 1 页的帖子经常几秒后又出现在第 2 页，`REPLACE` 会把它挪到列表底部，正好在用户手指底下跳走。
-
-### 阶段三 ✅ 已完成 — 工程护栏
-
-- GitHub Actions（`.github/workflows/ci.yml`）：spotless → 单测 → lint → assemble → Room schema 一致性。
-  五道都是硬门禁。锁文件不单列一步：locking 是 STRICT 模式，上面任何一步解析类路径时都会因
-  "not part of the dependency lock state" 直接失败。
-- spotless + ktlint（版本在 version catalog 里钉住）。
-- Compose UI 测试持续扩展，当前工作区 JVM/Robolectric 总计 739 条（`6f3031c`），覆盖列表→详情、
-  各类错误态、账号二级页和 f1/f2 关键动作。
-  **跑在 Robolectric 上，所以 CI 不需要模拟器。**
-- `gradle.lockfile` 用 STRICT 模式锁定 6 条类路径上的 277 个模块；
-  `./gradlew resolveAndLockAll --write-locks` 更新。
-- Android lint 开 `warningsAsErrors`。只禁用"按日历触发而不是按提交触发"的检查
-  （`GradleDependency` 等、`OldTargetApi`）——否则上游一发新版，没改过任何代码的提交就会红。
-
-三个踩过的坑：
-
-- **ktlint 的 `ktlint_official` 风格不适合这个代码库。** 它会把每个多行赋值的值推到下一行缩进，
-  并把函数签名拆成一行一个参数，光是无关文件就改了 800 多行、而且更难读。
-  改用 `intellij_idea` 并关掉 `multiline-expression-wrapping`、`function-signature` 两条规则。
-- **Spotless 的 ktlint step 不读 `.editorconfig`。** 规则写在那里看着生效、实际上静默用了 ktlint 默认值。
-  所以规则放在根 `build.gradle.kts` 的 `ktlintRules` 里，`.editorconfig` 只留 IDE 用的编码和缩进。
-- **Room 的 `Flow` 在它自己的 query executor 上发射**，`advanceUntilIdle()` 等不到它。
-  测试里断言"由 Room 推过来的状态"时，必须把测试 dispatcher 传给
-  `inMemoryDatabase(dispatcher)`（见 `TestDoubles.kt`）。
-- **依赖锁定有两个坑，都是"看着生效其实没有"**：
-  默认 lock mode 对"压根没有锁记录的新依赖"不报错，必须用 `LockMode.STRICT`；
-  而 `lockAllConfigurations()` 在 STRICT 下会被 AGP 的内部 configuration（`androidApis`）搞崩，
-  所以只锁那 6 条真正决定产物的类路径。
-  另外 `./gradlew :app:dependencies` **不能**当校验步骤用：它把违规模块打印成 FAILED 然后返回 0。
-
-### 阶段四 🚧 进行中 — 设计落地与写操作
-
-已完成：首页、详情、远程搜索、三组通知与私信、我的/公开用户页、账号设置二级页、资产/社区工具、
-图片查看器，以及批次 F 的 Telegram、通知设置、关于与隐私。f1/f2 的逐项映射见
-[`design-implementation.md`](design-implementation.md)。
-
-账号设置已经接完：15 个 `/setting` 请求全部来自站点前端分块里的真实契约（记录在不提交的
-`docs/private/api-notes.md`），其中修改邮箱与绑定 Telegram 因 Turnstile 和 Telegram 登录挂件只能转网页。
-
-鸡腿流水与星辰流水已经接完（2026-07-30）：两条契约都取自站点自己的前端分块并对登录账号只读核对过，
-记录在不提交的 `docs/private/api-notes.md`。星辰不再被当成“只来自评论被点赞、只能用于转账”——
-站点自己就有点赞/转账/系统/管理/购买邀请码五类，且金额可以为负。
-
-关注/粉丝也接完了（2026-08-02），来源同样是站点自己的前端分块：两份列表不分页，写操作是
-`/api/fans/{add,del}`，关注状态来自 `getInfo` 的 `followed`。未登录读列表会拿到 200 加空数组，
-所以会话判断必须发生在请求之前。
-
-今日额度与等级进度同日接完：`GET /api/progress/today` 不带 scope 就一次返回发帖、评论、
-免费投喂三项，签到那项取自签到榜响应里的 `record`；等级门槛是 `rank² × 100` 的公式（Lv5 封顶）。
-
-管理记录也接完了（2026-08-02）：契约来自站点自己的 `/static/js/ruling.*.js`，
-`GET /api/admin/ruling/page-N` 任何已登录账号都读得到（未登录回 500 而不是 401），站点只服务前 100 页。
-分页控件抽到 `ui/common/PageJump.kt` 与帖子评论共用；接页与跳页是两种语义，接页只接紧邻的下一页，
-跳页整段替换成目标页，所以状态里同时有 `firstLoadedPage` 和 `lastLoadedPage`。跳页不受在飞的接页
-阻挡：控件就长在列表底部那条工具栏上，而自动接页恰好也在那里跑，谁挡谁的结果是大部分跳页被静默丢掉。
-跳页是读者对接页的覆盖，`load()` 会取消被它覆盖的那次请求。
-
-帖子读到哪儿了存在 Room（`post_reading_positions` 表，一帖一行，`RoomReadingPositionStore`），不是
-`post_read_marks` 的几列：位置是边滚边写的记录，和「一次阅读写一次」的读标不是一种东西，压到那张
-三个界面都在观察的表上等于一页唤醒它们好几次；自己一张表则没有任何 Flow 观察，边滚边写不唤醒任何人。
-写是主键 upsert，读是主键查，都与表里有多少行无关。
-
-**存多少条**是另一个问题，答案取自读标那边——留的位置数就是「浏览历史」留的帖子数
-（`read_history_limit`，含无上限），全 App 只有一个「记得多少」的数字，而不是第二个没人设过、
-也没有任何选择器够得着的上限。两张表在同一处一起裁（`trimReadHistory`）：位置只可能属于打开过的
-帖子，而打开帖子本来就会跑这一句，写位置那条路（滚动中）因此一句 upsert 就完。
-
-书签的生命周期也跟着读标走：划掉一条历史、清空浏览历史、退出登录或换号（`clearPostData`）都会
-连带清掉。划掉那条走的是有撤销的路径，所以 `ReadHistoryEntry` 带上了 `readingPosition`
-（`observeHistory` 对 `post_reading_positions` 做 `LEFT JOIN` 取来，屏幕上不画），
-`restoreToHistory` 才能把整行连书签一起写回去；否则误划一下再撤销，行回来了书签却没了。
-`PostDetailViewModel` 在开屏时把存下的位置读进 `resumePosition` 并整次持有——帖子默认从顶部打开，
-若这个提议跟着滚动重算，第一帧写下的第 1 页就会把它盖掉。
-
-检查更新于同日搬进 App：数据源是本项目自己的 GitHub Releases 而不是 NodeSeek，
-约定与理由见上面第 2 节的「应用内更新约定」。
-
-尚未完成：邀请码购买的原生闭环；200% 字号、TalkBack 与大屏的发布级真机验收。
-当前详情页没有收藏操作控件。界面存在不等于功能接入，完整边界以
-[`implementation-status.md`](implementation-status.md) 为准。
-
----
-
-## 5. 常见修改的正确姿势
+- 屏幕只通过 `AppContainer` 暴露的接口访问业务数据。修改依赖边界时检查 `:ui` 的 `UiImportBoundaryTest`。
+- 启动性能测量和基线配置文件生成见 [benchmark](../benchmark/README.md)。
+- 发布前在真机和大屏设备上检查 200% 字号与 TalkBack。
 
 **加一个设置项** → 只改 `SettingsRepository`（加 key、加 `UserSettings` 字段、加 setter）。
 消费方 collect 就行。**不要**在任何 ViewModel 里缓存它。
@@ -486,27 +292,14 @@ Route/Screen 拆分 + Preview；ViewModel 测试（含两个回归用例）。
 **加一个接口调用** → 优先找 JSON 端点（本地笔记 `docs/private/api-notes.md`），没有才抓 HTML。
 选择器进 `Selectors.kt`，配 fixture 测试。
 
-**站点改版导致解析失败** → 只改 `Selectors.kt`，跑 `./gradlew testDebugUnitTest`。
+**站点改版导致解析失败** → 用已提交的 fixture 复现，检查 `Selectors.kt` 和对应解析器，跑 `./gradlew :shared:jvmTest`。
 
 **给帖子加一个要持久化的字段** → 改 `PostEntity` + 两个 mapper，`NodeSeekDatabase` 的 `version` 加一，
 **写一条真迁移**加进 `NODESEEK_MIGRATIONS`，并给它一条 `NodeSeekDatabaseMigrationTest`。schema 会重新
-导出到 `shared/schemas/`，**这个 diff 必须一起提交**，否则 CI 会拦。早期这里写的是「走
-`fallbackToDestructiveMigration`，重新下载比写迁移便宜」，并预言「哪天存了用户自己写的东西这条就不
-成立」——`offline_threads`（离线下载的正文）到来的那天它就不成立了：现在两端工厂只对 v1/v2 和降级
-做破坏性回退（`fallbackToDestructiveMigrationFrom(1, 2)`），漏写迁移会在 open 时崩溃点名，而不是
-静默清库。v3 起每一级都有迁移和测试，另有一条 3→14 链式测试证明它们能拼起来。
+导出到 `shared/schemas/`，**这个 diff 必须一起提交**，否则 CI 会拦。离线正文需要保留，不能靠清库代替迁移。
 
-**加一个 Repository 方法** → 读一律返回 `Flow`，不要返回一次性的 getter。
-getter 会让调用方把结果存进字段，那就是又一份副本。
-
-**改一处缓存过期时间** → 只有三个常量：`FeedRemoteMediator.CACHE_TTL_MILLIS`（列表，5 分钟）、
-`OfflineFirstPostRepository.THREAD_CACHE_TTL_MILLIS`（帖子，2 分钟）、
-`CategoryRepository.CACHE_TTL_MILLIS`（版块，12 小时）。都由 `AppClock` 驱动，都有测试覆盖。
+**读取持久化状态** → 返回 `Flow`，让调用方观察同一份数据。一次性远程文档可以直接返回结果。
 
 **动了依赖** → `./gradlew resolveAndLockAll --write-locks`，把各模块的 `gradle.lockfile` 都提交。
 
-**提交前** → `./gradlew spotlessApply` 然后
-`./gradlew spotlessCheck testDebugUnitTest testAndroidHostTest jvmTest :app:lintDebug :app:assembleDebug`
-（就是 CI 跑的那几道；三个测试任务名缺一不可，KMP 模块没有 `testDebugUnitTest`，见 `ci.yml` 的注释）。
-Mac 上再跑 `./gradlew :shared:macosArm64Test`——Linux CI 跑不了 Kotlin/Native，release 的 macOS job
-每个 tag 兜底跑一次。
+**提交前** → 按 [工程指南](../AGENTS.md#build-test-and-development-commands) 运行检查。

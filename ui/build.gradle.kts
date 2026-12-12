@@ -17,19 +17,8 @@ plugins {
 }
 
 kotlin {
-    // The same desktop JVM `:designsys` and `:shared` carry, and for the same reason: it is the
-    // cheapest place to find out whether a screen still needs Android under it.
-    //
     jvm()
 
-    // The Apple targets, which step D1 could not have: a screen is built out of `:designsys`
-    // components, and that module declared android and jvm only, so an `iosArm64` here would have been
-    // a variant that does not resolve. It declares both of these now, for the same reason this module
-    // does: macOS is answered by the JVM above, iOS is not answered by anything else.
-    //
-    // D3a stopped at compiling: with no shell to launch it from, what the device arch bought was a
-    // compiler checking that 40,000 lines of screen name nothing Android-only. D3b adds the simulator
-    // arch, which is the one the shell is actually run on.
     iosArm64()
     iosSimulatorArm64()
 
@@ -77,12 +66,7 @@ kotlin {
             // `collectAsStateWithLifecycle`, which is how every one of those screens reads its state.
             api(libs.androidx.lifecycle.runtime.compose)
 
-            // Navigation 3, and only half of it is what `docs/cmp-ui-decision.md` §2.4 said it was:
-            // `navigation3-runtime` is genuinely multiplatform androidx, but `navigation3-ui` — the
-            // one that has `NavDisplay` in it — publishes android plus a jvm *stub*. That is the
-            // shape B4 warned about, and the desktop compilation here is what surfaced it. So the
-            // runtime is androidx and the UI half is the mirror; the constraint at the bottom of
-            // this file is what stops the mirror's older pointer from deciding the version.
+            // AndroidX supplies the multiplatform runtime. Use JetBrains UI for desktop and iOS.
             api(libs.androidx.navigation3.runtime)
             api(libs.compose.navigation3.ui)
             api(libs.androidx.lifecycle.viewmodel.navigation3)
@@ -137,10 +121,6 @@ kotlin {
         }
 
         androidMain.dependencies {
-            // The photo picker and `rememberLauncherForActivityResult`. Eight screens reach for it,
-            // and there is no neutral seat for it yet — see the `expect` in `commonMain` for which
-            // ones, and `docs/kmp-migration-plan.md` §5 for why that is D3's problem rather than
-            // this step's.
             implementation(libs.androidx.activity.compose)
 
             // `androidx.core.net.toUri` and `androidx.core.graphics.scale`, in the Android files
@@ -156,7 +136,7 @@ kotlin {
  * `org.jetbrains.androidx.navigation3:navigation3-ui` 1.1.0 asks for `androidx.navigation3` 1.1.0,
  * and this repository runs 1.1.4. Unstated, naming the mirror would have been a silent downgrade of
  * navigation for every module below `:app` — the same trap `app/build.gradle.kts` records for
- * material3 and the adaptive libraries in step B4.
+ * material3 and the adaptive libraries.
  *
  * A constraint rather than a dependency, so what this module *names* is still the multiplatform
  * coordinate. One line covers both artifacts: androidx publishes constraints on its siblings.

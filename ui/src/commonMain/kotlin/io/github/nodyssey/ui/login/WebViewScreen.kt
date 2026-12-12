@@ -27,11 +27,7 @@ enum class WebViewGoal {
     CHALLENGE,
 
     /**
-     * Stays open until the user leaves it.
-     *
-     * For the authenticated pages the app deliberately does not reimplement — account settings, the
-     * stardust transfer layer, buying an invite code. There is no cookie to wait for: the user is done
-     * when they say so, and auto-closing mid-form would lose what they typed.
+     * Keep account forms open until the user leaves to avoid discarding edits.
      */
     MANAGE,
 
@@ -47,23 +43,9 @@ enum class WebViewGoal {
 }
 
 /**
- * The escape hatch for everything a plain HTTP client cannot do: signing in and clearing a
- * Cloudflare challenge.
- *
- * `expect` for the whole screen rather than a seam inside it, which is the one place in step D1 that
- * gave up on sharing rather than found a shape. The reason is that Android's answer is a `WebView`
- * whose cookies land in the same `CookieManager` OkHttp reads, and Apple's is a `WKWebView` plus a
- * bridge between `WKHTTPCookieStore` and `NSHTTPCookieStorage` — a different object model with a
- * different lifetime, not the same view behind a parameter.
- *
- * That bridge exists now: [io.github.plaza.core.net.WebKitCookieBridge], step D3a of
- * `docs/kmp-migration-plan.md`. With a second implementation to compare against, the half that was
- * never about a platform came out of it — [webViewPolicy] below, which both actuals read. The view
- * itself stays `expect`, for the reason above.
- *
- * [isBound] answers "has the binding landed yet?" for [WebViewGoal.TELEGRAM_BIND]. Supplied by the
- * caller because this screen has no repositories of its own — and left null for every other goal,
- * which closes on a cookie instead.
+ * Both platforms use [webViewPolicy]. Android shares CookieManager with OkHttp, while iOS
+ * synchronizes WKWebView cookies through [io.github.plaza.core.net.WebKitCookieBridge].
+ * Only [WebViewGoal.TELEGRAM_BIND] polls [isBound] to detect completion.
  */
 @Composable
 expect fun WebViewRoute(

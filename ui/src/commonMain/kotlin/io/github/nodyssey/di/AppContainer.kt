@@ -60,8 +60,7 @@ import io.github.plaza.core.update.ApkInstaller
  * Every member is a type this module can name. The two that were not — the `OkHttpClient` and the
  * `SessionCookies` read off the cookie jar it is built with — are on `AndroidAppContainer` in `:app`
  * instead, and neither was ever read from a screen: the first is Coil's call factory, the second is
- * consumed inside the container itself. That is the whole of what step D1 had to take off this
- * interface to bring it down here with the ViewModels that name it.
+ * consumed inside the container itself.
  */
 interface AppContainer {
     val dispatchers: AppDispatchers

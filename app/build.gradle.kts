@@ -83,11 +83,7 @@ android {
         }
     }
 
-    // Room's schema JSON moved to `:shared` with the `@Database` class in step A6, and
-    // `NodeSeekDatabaseMigrationTest` stayed here — it is a test about the file on an installed
-    // Android device, and Robolectric plus Room's Android `MigrationTestHelper` are what read it.
-    // The helper looks the schemas up through the debug `AssetManager`, so this points at the
-    // directory rather than keeping a second copy of it, for the same reason as the line below.
+    // MigrationTestHelper reads the shared Room schemas through the debug AssetManager.
     sourceSets["debug"].assets.directories.add(project(":shared").projectDir.resolve("schemas").path)
 
     // The captured pages moved to `:shared` with the parsers that read them, and a handful of tests
@@ -106,21 +102,10 @@ android {
 }
 
 dependencies {
-    // The screens. Everything under `io.github.nodyssey.ui` lives here since step D1, and so do the
-    // 1,056 strings and the five preset avatars they draw — as Compose Resources rather than
-    // `app/src/main/res`, which is why this module's `R` now holds only what the *platform* reads.
     implementation(project(":ui"))
 
-    // The Compose theme and the components that carry no NodeSeek knowledge. The dependency only
-    // goes this way: `:designsys` cannot see this module, which is what keeps site-specific types out
-    // of it by compilation rather than by review.
     implementation(project(":designsys"))
 
-    // The business core: the domain model, the parsers, and — since step A5 — the network layer
-    // this app talks to nodeseek.com through. `HtmlSource`, `JsonApi` and `HttpTransport` are
-    // `commonMain`; the `OkHttpClient` assembled below and the `OkHttpTransport` it is wrapped in are
-    // that module's `androidMain`. What it needs to know about nodeseek.com reaches it as
-    // `NodeSeekSite.CONFIG`, never as an import.
     implementation(project(":shared"))
 
     // The androidx Compose BOM, and it no longer governs what ships: everything below that used to
@@ -147,11 +132,6 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
 
-    // Compose, as `org.jetbrains.compose` — the swap `:designsys` made in B3, arriving here in B4.
-    // The package names are androidx's either way, so not one import in this module changes; what
-    // changes is that no module in the repository still asks for Compose by an Android-only
-    // coordinate, which was the precondition for `ui/` moving into `commonMain` in step D1.
-    //
     // Most of these are now named here only because this module *ships* them: what composes against
     // them is `:ui`, and it names its own. They are kept rather than trimmed because this
     // `constraints` block at the bottom is what pins three androidx versions above what the
@@ -204,11 +184,6 @@ dependencies {
     implementation(libs.androidx.navigation3.ui)
     implementation(libs.androidx.navigation3.runtime)
     implementation(libs.androidx.lifecycle.viewmodel.navigation3)
-    // The list-detail scene strategy, on the multiplatform coordinate for the same reason as the
-    // Compose block above. Navigation 3 itself stays androidx, and step D1 confirmed it can:
-    // `navigation3-runtime` publishes a real desktop variant. `navigation3-ui` does not — it is
-    // android plus a jvm *stub* — so `:ui` takes the `org.jetbrains.androidx.navigation3` mirror for
-    // that half, which the adaptive line below was already dragging in.
     implementation(libs.compose.material3.adaptive.navigation3)
 
     // Networking: OkHttp shares its cookie jar with the WebView used for login.
@@ -224,9 +199,7 @@ dependencies {
     // Background notification polling: the site has no push, so a periodic worker checks unread.
     implementation(libs.androidx.work.runtime)
 
-    // Paging drives the list straight off the database via a RemoteMediator. Room, the entities and
-    // the DAOs are `:shared` since step A6, and `paging-common` arrives with them; these two are the
-    // Android half — the `PagingDataAdapter` machinery and the Compose collector.
+    // Room and Paging common live in :shared. The Android shell supplies the runtime and Compose collector.
     implementation(libs.androidx.paging.runtime)
     implementation(libs.androidx.paging.compose)
 
@@ -255,16 +228,8 @@ dependencies {
     implementation(libs.libavif.android)
 
     /*
-     * The androidx versions underneath the multiplatform pointers.
-     *
-     * An `org.jetbrains.compose` artifact's Android variant is a 6KB aar whose `classes.jar` is 273
-     * bytes of nothing and whose only content is a dependency on the androidx artifact of the same
-     * name. So the swap above changes no class this app compiles against — but it does hand the
-     * choice of *which* androidx version to the pointer, and for three of them the pointer has been
-     * behind where this repository runs: material3 asks for 1.5.0-alpha27 against the catalog's
-     * alpha29, and the icons mirror for 1.7.6 against the 1.7.8 androidx stopped at. Adaptive asked
-     * for 1.3.0-beta02 against rc01 when B4 went in and has since caught up, so its line is idle for
-     * now. Unstated, B4 would have been a silent downgrade of three libraries.
+     * Compose Multiplatform may select older AndroidX versions on Android.
+     * Keep Material 3, adaptive and icons aligned with the version catalog.
      *
      * Constraints rather than dependencies, so what this module *names* is still the multiplatform
      * coordinate. One line per group is enough: androidx publishes constraints on its siblings inside

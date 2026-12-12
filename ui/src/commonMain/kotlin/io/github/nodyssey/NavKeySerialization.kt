@@ -12,8 +12,7 @@ import kotlinx.serialization.modules.subclass
  * `rememberNavBackStack` saves the stack across process death by serializing [NavKey]
  * polymorphically, and polymorphism needs to be told what the subtypes are. Android has an overload
  * that skips this — it reflects over the class name at runtime — but it is an `androidMain` overload
- * and does not exist on any other target, which is how step D1 found this: the desktop compilation
- * of `Navigation.kt` is what failed.
+ * and does not exist on other targets.
  *
  * So the list is written out, and the cost of that is that a new destination must be added here as
  * well as declared. The compiler will not say so; the symptom is a back stack that fails to restore

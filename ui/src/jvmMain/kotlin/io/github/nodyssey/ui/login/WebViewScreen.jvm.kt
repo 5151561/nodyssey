@@ -7,12 +7,7 @@ import io.github.nodyssey.data.session.SessionRepository
 import io.github.plaza.core.net.UserAgent
 
 /**
- * No embedded browser here, so the errand goes to the real one.
- *
- * That is not a working sign-in: the cookie the page issues lands in the system browser's jar and
- * this app cannot read it. It is the honest shape of "the desktop target proves the screens compile",
- * which is all that target is for — see `ui/build.gradle.kts`. A desktop build that actually signs in
- * needs the same thing iOS does, which is step D3.
+ * The desktop target opens the system browser and cannot access its sign-in cookies.
  */
 @Composable
 actual fun WebViewRoute(

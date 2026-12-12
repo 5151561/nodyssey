@@ -52,20 +52,7 @@ import io.github.plaza.designsys.richtext.RichContent
 import io.github.plaza.designsys.theme.PlazaTheme
 import io.github.plaza.designsys.theme.Spacing
 
-/**
- * `:designsys` in a desktop window.
- *
- * This is step B3 of `docs/kmp-migration-plan.md` made visible. The module it draws was, until this
- * commit, 6,600 lines of Compose that could not compile for anything but Android; what is on screen
- * here is that same code, unchanged, resolved through a JVM variant, with a Skia canvas under it
- * instead of a `View`.
- *
- * It is a probe rather than a product. Nothing ships it and nothing depends on it, so it earns its
- * place only by being run — `./gradlew :gallery:run` — and by covering the parts of the module whose
- * portability was in question rather than the parts that were obviously fine: text that had to be
- * measured, a component tree fed by `:shared`'s own parser, and the two seams (`platformSystemColorScheme`,
- * `rememberPlainTextClip`) whose desktop halves exist only for this.
- */
+/** Run the desktop component gallery with `./gradlew :gallery:run`. */
 fun main() = application {
     Window(
         onCloseRequest = ::exitApplication,

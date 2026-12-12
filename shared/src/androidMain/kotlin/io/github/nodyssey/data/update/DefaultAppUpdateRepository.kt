@@ -23,13 +23,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-/*
- * The two interfaces this implements went to `commonMain` in step A7; this stayed because of one
- * parameter. `downloadDirectory` is a `File`, and so is what `ReleaseSource.download` streams into
- * — an APK is the one thing this app fetches that is neither HTML nor JSON, and `HttpTransport`
- * hands back text. An Apple app has no APK to install, so the question of what this looks like
- * there is D3's rather than a shape to guess at now.
- */
 class DefaultAppUpdateRepository(
     private val source: ReleaseSource,
     private val store: UpdateCheckStore,

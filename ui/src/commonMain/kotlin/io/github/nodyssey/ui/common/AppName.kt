@@ -10,9 +10,7 @@ import org.jetbrains.compose.resources.stringResource
  * What this build calls itself.
  *
  * A debug build's launcher icon says "Nodyssey·D", because `app/src/debug/res` overrides `app_name`
- * for that build type — and until step D1 the screens read that same overridden resource and agreed
- * with it. They read a Compose Resource now, and those have no build types, so the name has to
- * arrive from the side that knows which build this is: `NodysseyRoot` provides it from
+ * for that build type. Compose resources have no build types, so NodysseyRoot supplies
  * `AppVersion.label`, which Android fills in from `applicationInfo.loadLabel`.
  *
  * Blank means nobody provided one — a `@Preview`, or the gallery — and then [appName] falls back to

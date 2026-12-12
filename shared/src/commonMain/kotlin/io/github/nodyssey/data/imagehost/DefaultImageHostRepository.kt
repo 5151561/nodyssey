@@ -8,13 +8,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.withContext
 
-/*
- * Step A7 left this half of `imagehost/` in `:app`, and step D3c brought it down. What kept it up
- * there was the progress ring: `HttpTransport` read a whole answer and said nothing while a request
- * was in flight, and giving it an upload callback is a change to a contract every other caller
- * shares. The step that needed an Apple uploader is the one that paid for it — see
- * [io.github.plaza.core.net.UploadProgress] and [ImageHostClient].
- */
 @OptIn(ExperimentalCoroutinesApi::class)
 class DefaultImageHostRepository(
     private val settings: ImageHostSettings,

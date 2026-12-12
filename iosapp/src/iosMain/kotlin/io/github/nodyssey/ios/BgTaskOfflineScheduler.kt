@@ -33,11 +33,6 @@ import kotlin.coroutines.resume
 /**
  * [OfflineWorkScheduler] on `BGTaskScheduler` — the iOS counterpart of `WorkManagerOfflineScheduler`.
  *
- * This is step D4. Until it, `NoOfflineWorkScheduler` did nothing, and because the drain is only ever
- * triggered *through* the scheduler (the engine says "there is work", never "run now"), an iOS build
- * queued downloads that nothing ever worked off. So this class does two jobs WorkManager rolls into
- * one, and the difference from Android is worth naming:
- *
  * - **The foreground drain.** WorkManager runs its one-time work almost immediately while the app is
  *   on screen; the closest iOS has is doing it ourselves, so [startDrain] launches the drain on
  *   [scope] there and then. This is what actually moves bytes in the common case — and the only path

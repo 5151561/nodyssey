@@ -1,9 +1,7 @@
 # 实现状态
 
-更新日期：2026-08-25 · 代码基线：当前工作区（1.2.12 之后，KMP 拆分完成）
-
-这份文档只描述 **Android App 当前真实实现**；iOS shell 已能在模拟器运行同一套屏幕，
-其进度以 [`kmp-migration-plan.md`](kmp-migration-plan.md) 为准，不在本页逐项记录。视觉目标与站点实测数据分别见
+Android 功能快照（2026-08-25，1.2.12 之后）。后续变化见 [更新日志](../CHANGELOG.md)，
+iOS 差异见 [跨平台维护说明](kmp-migration-plan.md)。视觉目标与站点实测数据分别见
 [`design-requirements.md`](design-requirements.md) 和
 [`design-requirements-remaining.md`](design-requirements-remaining.md)。设计稿“已出稿”不等于功能“已接入”；
 判断某项能否使用，以本页和代码为准。
@@ -177,20 +175,7 @@ App 按“地址只能靠收验证码设置”推导）。前者的按钮与确�
 - 普通站外链接默认走 Chrome Custom Tab（设置 › 内容 › 站外链接可改成系统浏览器）；内置 WebView 只允许
   HTTPS 的 `nodeseek.com` 域名。Custom Tab 是浏览器自己的进程和 Cookie，不碰 App 的会话。
 
-## 验证基线
+## 验证范围
 
-提交前执行：
-
-```bash
-./gradlew spotlessCheck testDebugUnitTest testAndroidHostTest jvmTest :app:lintDebug :app:assembleDebug
-./gradlew --stop
-```
-
-**三个测试任务名缺一不可，且不要加 `:app:` 前缀**：KMP 模块（`:shared` / `:ui` / `:designsys` /
-`:richtext`）没有 `testDebugUnitTest`，限定到 `:app` 或漏掉后两个名字都会静默跳过绝大多数测试——
-release.yml 曾因此在发布门禁上只跑了 14/217 个测试文件。Mac 上另跑
-`./gradlew :shared:macosArm64Test`（Kotlin/Native 侧；Linux CI 跑不了，release 的 macOS job 每 tag 兜底一次）。
-
-2026-08-25 当前工作区快照约 1,570 条 `@Test`（跨六个模块；`commonTest` 的用例会在 host JVM 与桌面
-JVM 各跑一遍），三个任务全绿；设备侧另有 `:app` 的 debug journey 与 `:smoke` 对 R8 minified 包的
-启动冒烟，跑在 CI 模拟器上。每次后续功能提交都应重新生成实际数字，不要沿用本快照冒充当前结果。
+构建与测试命令见 [工程指南](../AGENTS.md#build-test-and-development-commands)。
+[CI](../.github/workflows/ci.yml) 还在模拟器上运行 Debug 用户流程和 R8 压缩包启动测试。

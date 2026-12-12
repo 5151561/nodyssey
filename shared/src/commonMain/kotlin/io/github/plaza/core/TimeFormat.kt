@@ -19,9 +19,6 @@ import kotlin.time.Instant
  *
  * The zone is the device's, not the site's: a timestamp is only useful relative to the reader.
  *
- * On kotlinx-datetime rather than `java.time`, which is what made this file common in step A7 — five
- * repositories call [parseTimestamp] and all five are now in `commonMain`.
- *
  * The wording is Chinese and hardcoded, which is the one place this app lets a data-shaped class
  * decide copy. It holds only for a Chinese-language forum with no localised build;
  * adding a second language means moving these strings to resources and the formatting to the UI.

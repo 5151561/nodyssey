@@ -9,7 +9,7 @@ package io.github.plaza.core.net
  * it. On Apple there are two jars: WebKit writes to `WKWebsiteDataStore.httpCookieStore` and
  * `NSURLSession` reads `NSHTTPCookieStorage`, and nothing syncs them on its own. The
  * implementation there is therefore the `NSHTTPCookieStorage` side, kept in step with WebKit by the
- * bridge step D3 owns — see `NSUrlSessionTransport`. A test implements this with a map.
+ * WebKitCookieBridge.
  *
  * What is *not* about the platform, in any of those three, is reading a signed-in state off the
  * names a site issues; that lives in [SessionCookies] and needs no device.

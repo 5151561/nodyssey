@@ -37,8 +37,7 @@ actual fun rememberImagePicker(
  * failure message quotes back, and what ends up as the image's alt text in the published Markdown.
  * Providers are allowed to answer with nothing, hence the two fallbacks.
  *
- * `fallbackName` is passed in rather than read here: since step D1 the strings are Compose
- * Resources, and the only way to reach one outside a composition is a `suspend` accessor.
+ * Pass fallbackName from composition because the standalone resource accessor suspends.
  */
 private fun List<Uri>.toPickedImages(context: Context, fallbackName: String): List<PickedImage> =
     map { uri -> PickedImage(source = uri.toString(), name = uri.displayName(context, fallbackName)) }

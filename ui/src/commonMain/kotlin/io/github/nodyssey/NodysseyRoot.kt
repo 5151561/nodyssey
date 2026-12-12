@@ -49,8 +49,7 @@ import kotlinx.coroutines.launch
 /**
  * Everything the app draws, from the theme down.
  *
- * This is the whole of what a platform shell has to call: on Android that is `MainActivity`, which
- * since step D1 does nothing but resolve the intent it was started with and hand the result over.
+ * Android passes the launch request resolved by MainActivity.
  * Keeping the theme here rather than there is what lets the five theme helpers below stay `internal`
  * to this module — a shell that reaches into `ui.settings.theme` to build a `ColorScheme` is a shell
  * that has opinions about the app.

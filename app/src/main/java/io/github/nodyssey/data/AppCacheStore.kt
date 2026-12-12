@@ -4,10 +4,6 @@ import io.github.plaza.core.AppDispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 
-/*
- * `AppCacheStore` itself — two suspend functions and no types — went to `commonMain` in step A7.
- * What stayed is everything that names a directory or an image loader, which is all of it.
- */
 /**
  * The image caches, as much of the loader as 清除缓存 has any business with.
  *

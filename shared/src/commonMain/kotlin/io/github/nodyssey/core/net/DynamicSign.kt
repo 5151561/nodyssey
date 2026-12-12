@@ -24,12 +24,6 @@ import okio.ByteString.Companion.encodeUtf8
  * finds for `Csrf-Token`. The real digest is computed anyway, because it costs one hash and it is the
  * only version that keeps working if the check is ever tightened.
  *
- * **This was an OkHttp interceptor in `:app` until now, and the reason it stayed there was wrong.**
- * Step A5 recorded it as "commonMain would need SHA-1, Kotlin has no common crypto API, and both
- * platforms' C functions are deprecated — so the remaining option is hand-writing a digest". The
- * remaining option was in fact [okio], which this module already compiles against on all four
- * targets: `ByteString.sha1()` is pure Kotlin in `commonMain` there. The debt was one import wide.
- *
  * **The `User-Agent` is set here rather than read.** The server recomputes the digest from the
  * request it received, so the string signed and the string sent have to be the same one. The
  * interceptor this replaces got that by running *after* `BrowserHeadersInterceptor` and reading the

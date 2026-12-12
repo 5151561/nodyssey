@@ -358,12 +358,7 @@ jobs:
   # this file and sign it with the user's own account. So it is worth publishing, and worth saying
   # plainly what it is; the note this job appends to the release body is that sentence.
   #
-  # A job of its own, and one that runs *after* the release rather than gating it. Two reasons, both
-  # about not letting the iOS side hold the Android one hostage: this is a macOS runner doing a
-  # from-scratch Kotlin/Native link of the whole app (tens of minutes, and no cache shared with the
-  # Linux jobs), and the iOS shell is mid-migration — see `docs/kmp-migration-plan.md`, step D3. If
-  # it breaks, the APK and the update manifests are already out; the run goes red, and the `.ipa`
-  # arrives when the break is fixed and the workflow is re-run for the same tag.
+  # Publish Android first so a failed Native link can be retried on the same tag.
   ios:
     needs: release
     runs-on: macos-latest
@@ -453,10 +448,7 @@ jobs:
           #   error: Compilation failed: Java heap space
           #     at ...optimizations.StaticInitializersOptimization$InterproceduralAnalysis.analyze
           #
-          # — Kotlin/Native's whole-program optimization pass, which only runs for a *release*
-          # binary, which is why nothing before this job ever needed the headroom (the simulator
-          # builds `docs/kmp-migration-plan.md` step D3b describes are debug ones). The Kotlin/Native
-          # compiler runs inside the Gradle daemon here rather than a process of its own, so this is
+          # Release optimization runs inside the Gradle daemon, so its heap is
           # the knob, and `kotlin.native.jvmArgs` is not.
           #
           # `GRADLE_OPTS` rather than editing a `gradle.properties`: the Gradle invocation this has

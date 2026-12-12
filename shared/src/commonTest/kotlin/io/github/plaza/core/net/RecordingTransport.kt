@@ -1,17 +1,7 @@
 package io.github.plaza.core.net
 
 /**
- * A [HttpTransport] that answers from a script and keeps what it was asked.
- *
- * The common-code replacement for the terminal OkHttp `Interceptor` these tests used until step D3c:
- * it stands where the network would, so the request under assertion is the one the code above
- * actually produced. What it can say about that request is *more* than the interceptor could, not
- * less — a body arrives as [HttpBody.Multipart] with its parts still apart, rather than as the
- * encoded string an assertion had to go looking for `name="image"` inside.
- *
- * One class for every caller of [HttpTransport] rather than one per test family: the vote signature
- * and the six image hosts both need it, and a second copy would be a second set of answers to
- * "what did the transport see".
+ * Records requests before encoding so tests can inspect individual [HttpBody.Multipart] parts.
  *
  * @param answers consumed in order; the last repeats once the list runs out, so a test that sends
  *   one request writes one answer and a test whose subject retries does not have to say so twice.

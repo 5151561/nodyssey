@@ -15,9 +15,7 @@ interface ProxyConnectionTester {
     /**
      * What the failure [test] returned actually was, in the vocabulary below.
      *
-     * On the tester rather than as an extension on `Throwable`, which is what it was until step D1:
-     * the classification reads the exception *types* a particular client throws, and the screen that
-     * shows the answer no longer has one.
+     * Each platform classifies the exception types thrown by its own client.
      */
     fun classify(failure: Throwable): ProxyConnectionFailure
 }

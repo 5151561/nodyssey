@@ -149,8 +149,7 @@ import java.util.concurrent.TimeUnit
  *
  * The two `OkHttpClient`s are Coil's call factories, handed over in [io.github.nodyssey.NodysseyApp],
  * and [SessionCookies] is read off the same cookie jar the first is built with. None is reached from
- * a screen — see the note on [AppContainer] — so step D1 left them up here rather than widening the
- * common interface to a type that only exists on two of the four targets `:shared` builds for.
+ * a screen, so these dependencies stay on the Android interface.
  */
 interface AndroidAppContainer : AppContainer {
     /** What the shared cookie store says about this session. See [SessionCookies]. */
@@ -432,10 +431,7 @@ class DefaultAppContainer(
      * The one place OkHttp is named on the way *up*: everything above this line is written against
      * `HttpTransport`, which is `commonMain`, and this is the Android implementation of it.
      *
-     * The vote signature wraps it rather than sitting in the chain above. It was an interceptor
-     * until step D3c, ordered after `BrowserHeadersInterceptor` so that it could read the finished
-     * `User-Agent` off the chain; as a decorator it writes that header itself, which is what lets the
-     * same code sign a request on a platform with no interceptors — see [DynamicSignTransport].
+     * [DynamicSignTransport] sets the User-Agent so the signed and transmitted values match.
      */
     private val transport by lazy {
         // Retry sits outside the signature: a retried vote is signed once and sent once, because

@@ -127,9 +127,6 @@ private data class LibraryLicense(
     val sourceUrl: String,
 )
 
-// One HTML parser ships now. Every post, list, search result and terms page is read by Ksoup, and so
-// is the one call that strips markup to plain text for a user's comment excerpt — that call was the
-// last jsoup left in the APK, and step A7 moved its repository into `:shared` with the rest.
 private val SHIPPED_LIBRARIES =
     listOf(
         LibraryLicense("AndroidX · Jetpack Compose", "Apache License 2.0", "https://android.googlesource.com/platform/frameworks/support"),

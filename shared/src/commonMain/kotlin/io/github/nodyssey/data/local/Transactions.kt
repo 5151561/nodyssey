@@ -7,10 +7,7 @@ import androidx.room.useWriterConnection
 /**
  * Runs [block] inside one write transaction.
  *
- * This is `androidx.room.withTransaction` written out. That function ships in `room-ktx`, which is
- * the Android-only half of Room and did not come along in step A6; the multiplatform runtime offers
- * the two calls below instead, and one place that composes them is better than the same two lines at
- * every call site.
+ * Compose the multiplatform Room APIs here because room-ktx withTransaction is Android-only.
  *
  * `immediateTransaction` — `BEGIN IMMEDIATE` — rather than the deferred one, because every caller
  * here writes: taking the write lock at the start is what keeps two feed refreshes from discovering

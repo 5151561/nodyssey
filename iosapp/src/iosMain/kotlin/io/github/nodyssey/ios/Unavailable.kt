@@ -9,22 +9,7 @@ import io.github.plaza.core.update.ReleaseNote
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
-/*
- * What this shell declines to do, gathered in one file so the list reads as a list.
- *
- * Every one of these is a member of `AppContainer`: a screen names it, so something has to be there
- * for the graph to assemble at all. What is left here is not a gap — sideloading an APK and checking
- * GitHub for a newer build are Android's answer to a question this platform answers differently:
- * software arrives from the App Store. There is nothing here to implement later.
- *
- * The list has only shrunk. The image-host upload went in step D3c, which moved the six clients into
- * `commonMain` and gave `HttpTransport` the upload-progress callback that had kept them out; the
- * background download scheduler went in step D4 — see `BgTaskOfflineScheduler`, the `BGTaskScheduler`
- * that WorkManager was mapped to. `IosAppContainer` builds both for real now.
- *
- * Nothing here throws where a button leads to it. A `TODO()` would be a crash waiting for the first
- * person to press one, and what is behind these is *nothing* rather than something broken.
- */
+// iOS uses App Store updates. Keep the Android update actions in AppContainer safe to call.
 
 /** There is no sideloading here, and no screen asks: `rememberInstallPermissionRequest` draws nothing. */
 internal object NoApkInstaller : ApkInstaller {

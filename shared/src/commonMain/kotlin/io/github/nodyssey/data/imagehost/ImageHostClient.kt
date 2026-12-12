@@ -10,14 +10,6 @@ import io.github.plaza.core.net.HttpRequest
  * held, so [ImageHostRepository] can own storage for all six hosts in one place and a client is
  * testable by handing it a config.
  *
- * **These are `suspend` functions written against `HttpTransport`, and until step D3c they were
- * blocking ones written against `OkHttpClient` in `:app`.** The thing that kept them there was
- * upload progress: the transport read a whole answer and said nothing while a request was in flight,
- * and the tray's ring needs the opposite. `HttpTransport.execute` now takes an
- * [io.github.plaza.core.net.UploadProgress], which is a change to a contract every other caller
- * shares — that is why it waited for a platform that actually needed it, and it is the only line of
- * this directory that is not a straight translation.
- *
  * [images] and [delete] default to refusing. Two of the six hosts genuinely publish no such
  * endpoint (see [ImageHostProvider.browsable]), and a default that throws is what keeps that from
  * being expressed as an empty list the screen would draw as "you have no images".
