@@ -80,6 +80,8 @@ class SettingsRepository(
                 fontScale = preferences[KEY_FONT_SCALE] ?: 1f,
                 oneHandMode = preferences[KEY_ONE_HAND_MODE] ?: true,
                 einkMode = preferences[KEY_EINK_MODE] ?: false,
+                sharedElementTransition = preferences[KEY_SHARED_ELEMENT_TRANSITION] ?: false,
+                predictiveBack = preferences[KEY_PREDICTIVE_BACK] ?: true,
                 stickerUniformSize = preferences[KEY_STICKER_UNIFORM_SIZE] ?: true,
                 stickerSize = (preferences[KEY_STICKER_SIZE] ?: DEFAULT_STICKER_SIZE_SP)
                     .coerceIn(MIN_STICKER_SIZE_SP, MAX_STICKER_SIZE_SP),
@@ -236,6 +238,14 @@ class SettingsRepository(
 
     /** 墨水屏模式; see [UserSettings.einkMode] for everything it takes over. */
     suspend fun setEinkMode(enabled: Boolean) = edit { it[KEY_EINK_MODE] = enabled }
+
+    /** 共享元素转场; see [UserSettings.sharedElementTransition]. */
+    suspend fun setSharedElementTransition(enabled: Boolean) =
+        edit { it[KEY_SHARED_ELEMENT_TRANSITION] = enabled }
+
+    /** 预测性返回动画; see [UserSettings.predictiveBack]. */
+    suspend fun setPredictiveBack(enabled: Boolean) =
+        edit { it[KEY_PREDICTIVE_BACK] = enabled }
 
     /**
      * 表情统一缩限. On — the default, and what every build before this one did — every inline sticker
@@ -635,6 +645,8 @@ class SettingsRepository(
         private val KEY_FONT_SCALE = floatPreferencesKey("font_scale")
         private val KEY_ONE_HAND_MODE = booleanPreferencesKey("one_hand_mode")
         private val KEY_EINK_MODE = booleanPreferencesKey("eink_mode")
+        private val KEY_SHARED_ELEMENT_TRANSITION = booleanPreferencesKey("shared_element_transition")
+        private val KEY_PREDICTIVE_BACK = booleanPreferencesKey("predictive_back")
         private val KEY_STICKER_UNIFORM_SIZE = booleanPreferencesKey("sticker_uniform_size")
         private val KEY_STICKER_SIZE = intPreferencesKey("sticker_size_sp")
         private val KEY_IMAGES_WIFI_ONLY = booleanPreferencesKey("images_on_wifi_only")
@@ -817,6 +829,16 @@ data class UserSettings(
      * screen — which is why paper books are not black.
      */
     val einkMode: Boolean = false,
+    /**
+     * 共享元素转场 (Android) — whether tapping a thread row animates the title, avatar, author and
+     * board tag into the thread header through `LocalThreadTransition`.
+     */
+    val sharedElementTransition: Boolean = false,
+    /**
+     * 预测性返回动画 (Android) — whether edge-back gestures play Navigation 3's predictive pop
+     * transition. On by default; overridden to a snap while [einkMode] is on.
+     */
+    val predictiveBack: Boolean = true,
     /**
      * 表情统一缩限. True — the default — draws every inline sticker in the same [stickerSize] square,
      * which at its smallest is the 20sp box that keeps a sticker inside a line of body text. False

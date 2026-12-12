@@ -45,7 +45,9 @@ import io.github.nodyssey.ui.account.shortNameRes
 import io.github.nodyssey.ui.common.UpdateDot
 import io.github.nodyssey.ui.common.clipboardPostPromptSupported
 import io.github.nodyssey.ui.common.describedAsLoading
+import io.github.nodyssey.ui.common.predictiveBackSupported
 import io.github.nodyssey.ui.common.rememberFileSizeLabel
+import io.github.nodyssey.ui.common.sharedElementTransitionSupported
 import io.github.nodyssey.ui.resources.Res
 import io.github.nodyssey.ui.resources.action_back
 import io.github.nodyssey.ui.resources.imagehost_connected
@@ -74,7 +76,6 @@ import io.github.nodyssey.ui.resources.settings_content
 import io.github.nodyssey.ui.resources.settings_doh_entry
 import io.github.nodyssey.ui.resources.settings_doh_summary_chain
 import io.github.nodyssey.ui.resources.settings_eink
-import io.github.nodyssey.ui.resources.settings_eink_hint
 import io.github.nodyssey.ui.resources.settings_entry_off
 import io.github.nodyssey.ui.resources.settings_home_page_bar
 import io.github.nodyssey.ui.resources.settings_home_page_bar_hint
@@ -90,11 +91,12 @@ import io.github.nodyssey.ui.resources.settings_network_check_entry
 import io.github.nodyssey.ui.resources.settings_notify_summary_every
 import io.github.nodyssey.ui.resources.settings_notify_summary_quiet
 import io.github.nodyssey.ui.resources.settings_one_hand
-import io.github.nodyssey.ui.resources.settings_one_hand_hint
+import io.github.nodyssey.ui.resources.settings_predictive_back
 import io.github.nodyssey.ui.resources.settings_proxy_entry
 import io.github.nodyssey.ui.resources.settings_report_format
 import io.github.nodyssey.ui.resources.settings_report_format_adapted
 import io.github.nodyssey.ui.resources.settings_report_format_source
+import io.github.nodyssey.ui.resources.settings_shared_element
 import io.github.nodyssey.ui.resources.settings_sticker_preview_caption
 import io.github.nodyssey.ui.resources.settings_sticker_size
 import io.github.nodyssey.ui.resources.settings_sticker_uniform
@@ -171,6 +173,9 @@ fun SettingsRoute(
         onAppLanguageChange = viewModel::setAppLanguage,
         onOneHandModeChange = viewModel::setOneHandMode,
         onEinkModeChange = viewModel::setEinkMode,
+        onSharedElementTransitionChange =
+        viewModel::setSharedElementTransition.takeIf { sharedElementTransitionSupported },
+        onPredictiveBackChange = viewModel::setPredictiveBack.takeIf { predictiveBackSupported },
         onFontScaleChange = viewModel::setFontScale,
         onStickerUniformSizeChange = viewModel::setStickerUniformSize,
         onStickerSizeChange = viewModel::setStickerSize,
@@ -225,6 +230,10 @@ fun SettingsScreen(
     onOpenBlockKeywords: () -> Unit = {},
     onAppLanguageChange: (AppLanguage) -> Unit = {},
     onEinkModeChange: (Boolean) -> Unit = {},
+    /** Null hides 共享元素转场 where the platform does not run Compose's Navigation 3 stack. */
+    onSharedElementTransitionChange: ((Boolean) -> Unit)? = null,
+    /** Null hides 预测性返回动画 where the platform handles back gestures natively. */
+    onPredictiveBackChange: ((Boolean) -> Unit)? = null,
     /** Null hides 识别剪贴板中的帖子: a platform where reading the clipboard costs a prompt each time. */
     onClipboardPostPromptChange: ((Boolean) -> Unit)? = null,
 ) {
@@ -307,7 +316,6 @@ fun SettingsScreen(
                 GroupedRow(
                     icon = PlazaIcons.Contrast,
                     title = stringResource(Res.string.settings_eink),
-                    subtitle = stringResource(Res.string.settings_eink_hint),
                     checked = state.settings.einkMode,
                     onCheckedChange = onEinkModeChange,
                     trailing = { GroupedListItemSwitch(checked = state.settings.einkMode) },
@@ -318,11 +326,40 @@ fun SettingsScreen(
                 GroupedRow(
                     icon = PlazaIcons.PanTool,
                     title = stringResource(Res.string.settings_one_hand),
-                    subtitle = stringResource(Res.string.settings_one_hand_hint),
                     checked = state.settings.oneHandMode,
                     onCheckedChange = onOneHandModeChange,
                     trailing = { GroupedListItemSwitch(checked = state.settings.oneHandMode) },
                 )
+                onSharedElementTransitionChange?.let { onChange ->
+                    GroupedRow(
+                        icon = PlazaIcons.Sync,
+                        title = stringResource(Res.string.settings_shared_element),
+                        checked = state.settings.sharedElementTransition,
+                        onCheckedChange = onChange,
+                        enabled = !state.settings.einkMode,
+                        trailing = {
+                            GroupedListItemSwitch(
+                                checked = state.settings.sharedElementTransition,
+                                enabled = !state.settings.einkMode,
+                            )
+                        },
+                    )
+                }
+                onPredictiveBackChange?.let { onChange ->
+                    GroupedRow(
+                        icon = Icons.AutoMirrored.Filled.ArrowBack,
+                        title = stringResource(Res.string.settings_predictive_back),
+                        checked = state.settings.predictiveBack,
+                        onCheckedChange = onChange,
+                        enabled = !state.settings.einkMode,
+                        trailing = {
+                            GroupedListItemSwitch(
+                                checked = state.settings.predictiveBack,
+                                enabled = !state.settings.einkMode,
+                            )
+                        },
+                    )
+                }
                 SettingsBlock(
                     title = stringResource(Res.string.settings_body_size),
                     value = bodyFontSize.roundToInt().toString(),

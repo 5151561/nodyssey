@@ -46,7 +46,13 @@ internal fun EntryProviderScope<NavKey>.threadEntries(nav: StackEntryScope) = wi
         metadata =
         NavDisplay.transitionSpec { nav.fadeOrCut() } +
             NavDisplay.popTransitionSpec { nav.fadeOrCut() } +
-            NavDisplay.predictivePopTransitionSpec { _ -> nav.fadeOrCut() },
+            NavDisplay.predictivePopTransitionSpec { _ ->
+                if (nav.isEinkMode() || !nav.isPredictiveBack()) {
+                    SNAP_CONTENT_TRANSFORM
+                } else {
+                    nav.fadeOrCut()
+                }
+            },
     ) { key ->
         val saver = rememberImageGallerySaver(container.dispatchers)
         val viewModel: ImageViewerViewModel =
@@ -196,9 +202,19 @@ internal fun EntryProviderScope<NavKey>.threadEntries(nav: StackEntryScope) = wi
  * the fade is clearing the way for.
  */
 private fun threadOpenTransition(nav: StackEntryScope) =
-    NavDisplay.transitionSpec { nav.fadeOrCut() } +
-        NavDisplay.popTransitionSpec { nav.fadeOrCut() } +
-        NavDisplay.predictivePopTransitionSpec { _ -> nav.fadeOrCut() }
+    NavDisplay.transitionSpec {
+        if (nav.isSharedElementTransition()) nav.fadeOrCut() else null
+    } +
+        NavDisplay.popTransitionSpec {
+            if (nav.isSharedElementTransition()) nav.fadeOrCut() else null
+        } +
+        NavDisplay.predictivePopTransitionSpec { _ ->
+            when {
+                !nav.isSharedElementTransition() -> null
+                nav.isEinkMode() || !nav.isPredictiveBack() -> SNAP_CONTENT_TRANSFORM
+                else -> nav.fadeOrCut()
+            }
+        }
 
 /**
  * The fade, or nothing at all on electronic paper.

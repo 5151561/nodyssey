@@ -364,12 +364,11 @@
     <string name="settings_theme_dark">深色</string>
     <string name="settings_theme_mode">明暗</string>
     <string name="settings_one_hand">单手模式</string>
-    <string name="settings_one_hand_hint">二级页顶部留出可下拉的大标题区</string>
-    <!-- 墨水屏模式的开关。副标题不说「不影响明暗」，因为它恰恰接管了明暗；说的是它接管了什么。 -->
     <string name="settings_eink">墨水屏模式</string>
-    <string name="settings_eink_hint">纯黑白，关闭动效和阴影</string>
     <!-- 「主题」那一行在墨水屏模式下的副标题，替换掉平时那句。行本身会一并置灰。 -->
     <string name="settings_theme_eink_hint">墨水屏模式已接管配色</string>
+    <string name="settings_shared_element">共享元素转场</string>
+    <string name="settings_predictive_back">预测性返回动画</string>
 
     <!--
       语言. Each entry is written in the language it selects, which is how a reader who has landed on

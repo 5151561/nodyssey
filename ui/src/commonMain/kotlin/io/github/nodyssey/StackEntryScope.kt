@@ -34,6 +34,8 @@ internal class NavigationDependencies(
     val notificationsScrollToTopRequests: () -> Int,
     val isListDetailExpanded: () -> Boolean,
     val isEinkMode: () -> Boolean,
+    val isSharedElementTransition: () -> Boolean,
+    val isPredictiveBack: () -> Boolean,
     val onTabBarHiddenByScroll: (Boolean) -> Unit,
     /** Brings a tab to the front. The host owns which tab is current, so it owns the switch too. */
     val selectTab: (TopLevelDestination) -> Unit,
@@ -85,6 +87,8 @@ internal class StackEntryScope(
      * setting was at that moment, forever.
      */
     val isEinkMode: () -> Boolean,
+    val isSharedElementTransition: () -> Boolean,
+    val isPredictiveBack: () -> Boolean,
     val onTabBarHiddenByScroll: (Boolean) -> Unit,
     /** A browser link — Custom Tab or the system browser, per the user's setting. */
     val openExternalUrl: (String) -> Unit,

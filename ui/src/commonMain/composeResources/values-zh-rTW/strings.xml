@@ -287,10 +287,10 @@
     <string name="settings_theme_dark">深色</string>
     <string name="settings_theme_mode">明暗</string>
     <string name="settings_one_hand">單手模式</string>
-    <string name="settings_one_hand_hint">二級頁頂部留出可下拉的大標題區</string>
     <string name="settings_eink">電子紙模式</string>
-    <string name="settings_eink_hint">純黑白，關閉動效和陰影</string>
     <string name="settings_theme_eink_hint">電子紙模式已接管配色</string>
+    <string name="settings_shared_element">共享元素轉場</string>
+    <string name="settings_predictive_back">預測性返回動畫</string>
 
     <string name="settings_language">語言</string>
     <string name="settings_language_system">跟隨系統語言</string>

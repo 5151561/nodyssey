@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
@@ -61,6 +62,7 @@ import androidx.navigation3.ui.defaultPredictivePopTransitionSpec
 import androidx.navigation3.ui.defaultTransitionSpec
 import io.github.nodyssey.core.NodeSeekSite
 import io.github.nodyssey.data.NotificationTab
+import io.github.nodyssey.data.settings.UserSettings
 import io.github.nodyssey.di.AppContainer
 import io.github.nodyssey.ui.assets.PendingAttendance
 import io.github.nodyssey.ui.common.LocalOpenNetworkCheck
@@ -108,6 +110,7 @@ import org.jetbrains.compose.resources.stringResource
 fun MainNavigation(
     container: AppContainer,
     modifier: Modifier = Modifier,
+    settings: UserSettings = UserSettings(),
     initialTab: TopLevelDestination = TopLevelDestination.HOME,
     launchRequest: LaunchRequest? = null,
     onLaunchRequestHandled: () -> Unit = {},
@@ -226,6 +229,9 @@ fun MainNavigation(
     val isListDetailExpanded = paneDirective.maxHorizontalPartitions > 1
     val currentListDetailExpanded by rememberUpdatedState(isListDetailExpanded)
     val currentEinkMode by rememberUpdatedState(LocalEinkMode.current)
+    val sharedElementActive = settings.sharedElementTransition && !LocalEinkMode.current && !isListDetailExpanded
+    val currentSharedElementActive by rememberUpdatedState(sharedElementActive)
+    val currentPredictiveBack by rememberUpdatedState(settings.predictiveBack)
     val listDetailSceneStrategy =
         rememberListDetailSceneStrategy<NavKey>(directive = paneDirective)
 
@@ -368,6 +374,8 @@ fun MainNavigation(
             notificationsScrollToTopRequests = { notificationsScrollToTopRequests },
             isListDetailExpanded = { currentListDetailExpanded },
             isEinkMode = { currentEinkMode },
+            isSharedElementTransition = { currentSharedElementActive },
+            isPredictiveBack = { currentPredictiveBack },
             onTabBarHiddenByScroll = { tabBarHiddenByScroll = it },
             selectTab = { currentTab = it },
             scope = scope,
@@ -554,13 +562,7 @@ fun MainNavigation(
         state = navigationSuiteState,
     ) {
         Box(Modifier.fillMaxSize()) {
-            /*
-             * Deliberately a plain `Box` rather than `SharedTransitionLayout` around the whole
-             * `NavDisplay`. Wrapping the root navigator in `SharedTransitionLayout` places every
-             * screen's `LazyColumn` inside a `LookaheadScope`, forcing Compose to run a full
-             * Lookahead measure + layout pass in addition to the main pass on every scroll frame.
-             */
-            Box(
+            SharedTransitionLayout(
                 Modifier
                     .fillMaxSize()
                     // iOS 26's swipe-anywhere back, within a tab's own stack only: a tab's root has no
@@ -585,7 +587,14 @@ fun MainNavigation(
                     )
                 }
                 CompositionLocalProvider(
-                    LocalThreadTransition provides null,
+                    /*
+                     * Keep a single stable `SharedTransitionLayout` root so toggling 共享元素转场
+                     * never tears down `NavDisplay` or `SaveableStateHolder`. When off (or in two-pane
+                     * / e-ink mode), providing null short-circuits every `sharedThread*` modifier before
+                     * attaching any shared-element nodes.
+                     */
+                    LocalThreadTransition provides
+                        this@SharedTransitionLayout.takeIf { sharedElementActive },
                     // 网络自检 from any screen's network-error state — see [LocalOpenNetworkCheck].
                     LocalOpenNetworkCheck provides { openNetworkCheck() },
                     // 测评对比 from any report card's 对比 (n), onto whichever tab the card is in.
@@ -607,6 +616,7 @@ fun MainNavigation(
                             }
                         },
                         sceneStrategies = listOf(listDetailSceneStrategy),
+                        sharedTransitionScope = this@SharedTransitionLayout,
                         // Nav3's own defaults are a 700ms slide built from `tween` and `spring`, written
                         // out rather than taken from the motion scheme — so `PlazaTheme`'s snapped scheme,
                         // which silences everything else, does not reach them. On paper a slide is the
@@ -615,7 +625,7 @@ fun MainNavigation(
                         popTransitionSpec =
                         if (eink) SNAP_TRANSITION else defaultPopTransitionSpec(),
                         predictivePopTransitionSpec =
-                        if (eink) {
+                        if (eink || !settings.predictiveBack) {
                             { _ -> SNAP_CONTENT_TRANSFORM }
                         } else {
                             defaultPredictivePopTransitionSpec()
@@ -740,6 +750,8 @@ internal fun destinationProvider(
             notificationsScrollToTopRequests = dependencies.notificationsScrollToTopRequests,
             isListDetailExpanded = dependencies.isListDetailExpanded,
             isEinkMode = dependencies.isEinkMode,
+            isSharedElementTransition = dependencies.isSharedElementTransition,
+            isPredictiveBack = dependencies.isPredictiveBack,
             onTabBarHiddenByScroll = dependencies.onTabBarHiddenByScroll,
             openExternalUrl = dependencies.openExternalUrl,
             openWebUrl = openWebUrl,

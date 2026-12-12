@@ -179,6 +179,8 @@ private class NativeShell(
             notificationsScrollToTopRequests = { notificationsScrollToTopRequests },
             isListDetailExpanded = { false },
             isEinkMode = { settings.einkMode },
+            isSharedElementTransition = { false },
+            isPredictiveBack = { false },
             onTabBarHiddenByScroll = {},
             selectTab = { root.selectedIndex = it.ordinal.toULong() },
             scope = scope,

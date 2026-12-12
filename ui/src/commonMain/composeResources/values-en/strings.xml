@@ -293,10 +293,10 @@
     <string name="settings_theme_dark">Dark</string>
     <string name="settings_theme_mode">Light or dark</string>
     <string name="settings_one_hand">One-handed mode</string>
-    <string name="settings_one_hand_hint">Leaves a pull-down title area at the top of inner screens</string>
     <string name="settings_eink">E-ink mode</string>
-    <string name="settings_eink_hint">Pure black and white, no animation or shadows</string>
     <string name="settings_theme_eink_hint">E-ink mode has taken over the colours</string>
+    <string name="settings_shared_element">Shared-element transitions</string>
+    <string name="settings_predictive_back">Predictive back animation</string>
 
     <string name="settings_language">Language</string>
     <string name="settings_language_system">Follow the system language</string>

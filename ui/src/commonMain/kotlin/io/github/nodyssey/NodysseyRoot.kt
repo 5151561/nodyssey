@@ -73,6 +73,7 @@ fun NodysseyRoot(
         Box {
             MainNavigation(
                 container = container,
+                settings = storedSettings ?: UserSettings(),
                 initialTab = initialTab,
                 launchRequest = launchRequest,
                 onLaunchRequestHandled = onLaunchRequestHandled,
