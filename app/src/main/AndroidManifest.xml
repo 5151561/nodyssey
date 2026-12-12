@@ -50,10 +50,17 @@
         fetched from signed-in-only boards; settings remain safe to carry over.
         See res/xml/backup_rules.xml and res/xml/data_extraction_rules.xml.
     -->
+    <!--
+        enableOnBackInvokedCallback is read only on API 33+, where predictive back is available; on
+        the older versions this app still supports the platform simply ignores it. Lint's
+        UnusedAttribute calls that an error against minSdk 26, so the one attribute is exempted
+        rather than dropping the opt-in.
+    -->
     <application
         android:name=".NodysseyApp"
         android:allowBackup="true"
         android:enableOnBackInvokedCallback="true"
+        tools:ignore="UnusedAttribute"
         android:fullBackupContent="@xml/backup_rules"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_launcher"
