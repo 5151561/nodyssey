@@ -64,14 +64,19 @@ object QualityReportCache {
         for (i in nodes.indices) {
             when (val node = nodes[i]) {
                 is RichNode.CodeBlock -> getOrParse(node.code, node.spans)
+
                 is RichNode.Quote -> warmUp(node.children)
+
                 is RichNode.ListBlock -> {
                     for (j in node.items.indices) warmUp(node.items[j])
                 }
+
                 is RichNode.Tabs -> {
                     for (j in node.tabs.indices) warmUp(node.tabs[j].children)
                 }
+
                 is RichNode.Fold -> warmUp(node.children)
+
                 else -> Unit
             }
         }
