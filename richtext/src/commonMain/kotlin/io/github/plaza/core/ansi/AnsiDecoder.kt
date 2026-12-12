@@ -48,6 +48,24 @@ object AnsiDecoder {
      * need to know in advance whether a block is a terminal report.
      */
     fun decode(source: String): Decoded {
+        // Fast-path for ordinary code blocks with no ANSI escapes or stripped control characters.
+        var needsDecode = false
+        for (i in source.indices) {
+            val code = source[i].code
+            if (code == 0x7F || (code < 0x20 && code != '\n'.code && code != '\t'.code)) {
+                needsDecode = true
+                break
+            }
+        }
+        if (!needsDecode) {
+            val trimmed = source.trimEnd()
+            return Decoded(
+                text = trimmed,
+                spans = emptyList(),
+                columns = TerminalColumns.widthOf(trimmed),
+            )
+        }
+
         val text = StringBuilder(source.length)
         val spans = mutableListOf<AnsiSpan>()
 
@@ -65,41 +83,72 @@ object AnsiDecoder {
             runStart = end
         }
 
-        fun applySgr(parameters: String) {
-            // `ESC[m` is `ESC[0m`, and so is any parameter we cannot read.
-            parameters.split(';').forEach { parameter ->
-                when (val code = parameter.trim().toIntOrNull() ?: 0) {
-                    0 -> {
-                        fg = null
-                        bg = null
-                        bold = false
-                        underline = false
-                    }
-
-                    1 -> bold = true
-
-                    4 -> underline = true
-
-                    22 -> bold = false
-
-                    24 -> underline = false
-
-                    39 -> fg = null
-
-                    49 -> bg = null
-
-                    in 30..37 -> fg = code - 30
-
-                    in 40..47 -> bg = code - 40
-
-                    in 90..97 -> fg = code - 90 + BRIGHT_OFFSET
-
-                    in 100..107 -> bg = code - 100 + BRIGHT_OFFSET
-
-                    // Italic is parsed and dropped: Chinese has no italic form, which is the same
-                    // reason a renderer turns emphasis into weight rather than slant.
-                    else -> Unit
+        fun applySgrCode(code: Int) {
+            when (code) {
+                0 -> {
+                    fg = null
+                    bg = null
+                    bold = false
+                    underline = false
                 }
+
+                1 -> bold = true
+
+                4 -> underline = true
+
+                22 -> bold = false
+
+                24 -> underline = false
+
+                39 -> fg = null
+
+                49 -> bg = null
+
+                in 30..37 -> fg = code - 30
+
+                in 40..47 -> bg = code - 40
+
+                in 90..97 -> fg = code - 90 + BRIGHT_OFFSET
+
+                in 100..107 -> bg = code - 100 + BRIGHT_OFFSET
+
+                // Italic is parsed and dropped: Chinese has no italic form, which is the same
+                // reason a renderer turns emphasis into weight rather than slant.
+                else -> Unit
+            }
+        }
+
+        fun applySgr(start: Int, end: Int) {
+            // `ESC[m` is `ESC[0m`, and so is any parameter we cannot read.
+            if (start == end) {
+                applySgrCode(0)
+                return
+            }
+            var pos = start
+            while (pos <= end) {
+                var sep = pos
+                while (sep < end && source[sep] != ';') sep++
+                var p = pos
+                var q = sep
+                while (p < q && source[p].isWhitespace()) p++
+                while (q > p && source[q - 1].isWhitespace()) q--
+                var code = 0
+                if (p < q) {
+                    var valid = true
+                    var acc = 0
+                    for (k in p until q) {
+                        val d = source[k] - '0'
+                        if (d in 0..9) {
+                            acc = acc * 10 + d
+                        } else {
+                            valid = false
+                            break
+                        }
+                    }
+                    code = if (valid) acc else 0
+                }
+                applySgrCode(code)
+                pos = sep + 1
             }
         }
 
@@ -107,7 +156,7 @@ object AnsiDecoder {
         while (index < source.length) {
             val char = source[index]
             when {
-                char == ESC && source.getOrNull(index + 1) == '[' -> {
+                char == ESC && index + 1 < source.length && source[index + 1] == '[' -> {
                     var end = index + 2
                     while (end < source.length && source[end] !in FINAL_BYTE) end++
                     // A sequence running off the end of the source is truncated output, and the
@@ -116,7 +165,7 @@ object AnsiDecoder {
 
                     if (source[end] == 'm') {
                         closeRun()
-                        applySgr(source.substring(index + 2, end))
+                        applySgr(index + 2, end)
                     }
                     index = end + 1
                 }
@@ -141,7 +190,7 @@ object AnsiDecoder {
         val trimmed = text.toString().trimEnd()
         return Decoded(
             text = trimmed,
-            spans = spans.mapNotNull { span -> span.clampedTo(trimmed.length) },
+            spans = if (spans.isEmpty()) emptyList() else spans.mapNotNull { span -> span.clampedTo(trimmed.length) },
             columns = TerminalColumns.widthOf(trimmed),
         )
     }

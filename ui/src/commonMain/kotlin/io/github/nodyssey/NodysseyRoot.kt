@@ -27,7 +27,7 @@ import io.github.nodyssey.ui.common.rememberBrowserLinks
 import io.github.nodyssey.ui.common.rememberReducedMotionEnabled
 import io.github.nodyssey.ui.compare.LocalReportCompareBasket
 import io.github.nodyssey.ui.compare.rememberReportCompareBasket
-import io.github.nodyssey.ui.composer.LocalImageHostRepository
+import io.github.nodyssey.ui.composer.LocalImageHostRepositoryProvider
 import io.github.nodyssey.ui.navigation.TopLevelDestination
 import io.github.nodyssey.ui.onboarding.OnboardingScreen
 import io.github.nodyssey.ui.richtext.LocalReportFormat
@@ -38,7 +38,7 @@ import io.github.nodyssey.ui.settings.rememberAppLinkSettingsLauncher
 import io.github.nodyssey.ui.settings.theme.activeCharacterPalette
 import io.github.nodyssey.ui.settings.theme.rememberActiveSeed
 import io.github.nodyssey.ui.settings.theme.toPlaza
-import io.github.nodyssey.ui.sticker.LocalStickerLibrary
+import io.github.nodyssey.ui.sticker.LocalStickerLibraryProvider
 import io.github.plaza.designsys.component.LocalLinkPrefetcher
 import io.github.plaza.designsys.richtext.DismissTextSelectionOnTap
 import io.github.plaza.designsys.richtext.LocalStickerSizing
@@ -70,12 +70,6 @@ fun NodysseyRoot(
     modifier: Modifier = Modifier,
 ) {
     NodysseyChrome(container, initialSettings, modifier) { storedSettings ->
-        // Read here rather than inside the guide so that a Compose preview of it stays platform-free,
-        // and so the answer is re-read on resume — which is how coming back from the system settings
-        // with the switch thrown turns the guide's button into its own confirmation.
-        val appLinksEnabled = rememberAppLinkHandlingEnabled()
-        val openAppLinkSettings = rememberAppLinkSettingsLauncher()
-        val scope = rememberCoroutineScope()
         Box {
             MainNavigation(
                 container = container,
@@ -98,6 +92,11 @@ fun NodysseyRoot(
              * to everyone, once, on every launch.
              */
             if (storedSettings?.onboardingSeen == false) {
+                // Only query DomainVerificationManager / register lifecycle observers while the
+                // onboarding overlay is actually shown, avoiding IPC overhead on every normal launch.
+                val appLinksEnabled = rememberAppLinkHandlingEnabled()
+                val openAppLinkSettings = rememberAppLinkSettingsLauncher()
+                val scope = rememberCoroutineScope()
                 OnboardingScreen(
                     onFinish = {
                         scope.launch { container.settingsRepository.setOnboardingSeen(true) }
@@ -223,17 +222,18 @@ internal fun NodysseyChrome(
             // 测评对比's basket rides here for the reason 测评报告 does: a report turns up wherever a
             // post body does, and the card is what adds to it.
             val reportCompareBasket = rememberReportCompareBasket(container.reportCompareStore)
+            val stickerLibraryProvider = remember(container) { { container.stickerLibrary } }
+            val imageHostRepositoryProvider = remember(container) { { container.imageHostRepository } }
             CompositionLocalProvider(
                 LocalUriHandler provides browserLinks.uriHandler,
                 LocalLinkPrefetcher provides browserLinks.prefetcher,
                 LocalReportFormat provides settings.reportFormat,
                 LocalReportCompareBasket provides reportCompareBasket,
                 LocalStickerSizing provides stickerSizing,
-                // 我的表情 rides here for the reason the basket does: three editors draw the panel and
-                // every post body's long press can add to it. See `LocalStickerLibrary`.
-                LocalStickerLibrary provides container.stickerLibrary,
-                // The editors' 图床 key, for the same reason: three screens, no ViewModel of theirs.
-                LocalImageHostRepository provides container.imageHostRepository,
+                // Provided lazily so the first frame does not eagerly construct StickerLibrary,
+                // ImageHostRepository, imageHostClient, or KeystoreSecretCipher until needed.
+                LocalStickerLibraryProvider provides stickerLibraryProvider,
+                LocalImageHostRepositoryProvider provides imageHostRepositoryProvider,
                 // The one thing on this list that is not a setting: it is what the platform says this
                 // build is called, so that a debug build's screens say "Nodyssey·D" like its launcher
                 // icon does. See `LocalAppName`.

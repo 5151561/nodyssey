@@ -63,6 +63,12 @@ import org.jetbrains.compose.resources.stringResource
  */
 val LocalImageHostRepository = staticCompositionLocalOf<ImageHostRepository?> { null }
 
+internal val LocalImageHostRepositoryProvider = staticCompositionLocalOf<(() -> ImageHostRepository)?> { null }
+
+@Composable
+internal fun currentImageHostRepository(): ImageHostRepository? =
+    LocalImageHostRepository.current ?: LocalImageHostRepositoryProvider.current?.invoke()
+
 /** What the 图床 key inserts: one picture already on the host, by its link. */
 class HostedImagePickerViewModel(
     private val repository: ImageHostRepository,
@@ -135,7 +141,7 @@ internal fun HostedImagePickerSheet(
     bodyState: TextFieldState,
     onDismiss: () -> Unit,
 ) {
-    val repository = LocalImageHostRepository.current ?: return
+    val repository = currentImageHostRepository() ?: return
     val viewModel = viewModel(key = "hosted-image-picker") { HostedImagePickerViewModel(repository) }
     val state by viewModel.host.collectAsStateWithLifecycle()
     val selection by viewModel.selection.collectAsStateWithLifecycle()

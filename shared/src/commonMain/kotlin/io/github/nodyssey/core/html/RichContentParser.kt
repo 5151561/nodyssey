@@ -196,8 +196,15 @@ object RichContentParser {
     private fun Node.appMarker(): RichNode? {
         val element = this as? Element ?: return null
         val anchor =
-            if (element.tagName() == "a") element else element.selectFirst(Selectors.APP_MARKER)
-        val href = anchor?.attr(Selectors.APP_MARKER_ATTR).orEmpty()
+            if (element.tagName() == "a") {
+                if (!element.hasAttr(Selectors.APP_MARKER_ATTR)) return null
+                element
+            } else {
+                if (element.childNodeSize() == 0) return null
+                element.selectFirst(Selectors.APP_MARKER)
+            }
+        val href = anchor?.attr(Selectors.APP_MARKER_ATTR) ?: return null
+        if (!href.startsWith(Selectors.APP_MARKER_SCHEME)) return null
         val (kind, query) = APP_MARKER_URI.find(href)?.destructured ?: return null
         return when (kind) {
             VOTE_KIND -> VOTE_ID.find(query)?.groupValues?.get(1)?.toLongOrNull()?.let(RichNode::VotePlaceholder)
@@ -210,7 +217,7 @@ object RichContentParser {
     private fun Node.blockImageElement(): Element? {
         val element = this as? Element ?: return null
         if (element.tagName() == "img") return element.takeUnless(::isSticker)
-        if (element.text().isNotBlank()) return null
+        if (element.childNodeSize() == 0 || element.text().isNotBlank()) return null
         return element.select("img").singleOrNull()?.takeUnless(::isSticker)
     }
 
@@ -402,7 +409,8 @@ object RichContentParser {
      * post-584268, whose opening paragraph carries three of them.
      */
     private fun dropSpaceAfterBreaks(inlines: List<InlineNode>): List<InlineNode> {
-        val result = mutableListOf<InlineNode>()
+        if (inlines.none { it is InlineNode.LineBreak }) return inlines
+        val result = ArrayList<InlineNode>(inlines.size)
         var atLineStart = false
         for (node in inlines) {
             when {
@@ -441,9 +449,9 @@ object RichContentParser {
      * to the floor being answered.
      */
     private fun foldQuoteRefs(inlines: List<InlineNode>): List<InlineNode> {
-        if (inlines.size < 2) return inlines
+        if (inlines.size < 2 || inlines.none { it is InlineNode.Link && it.text.startsWith("@") }) return inlines
 
-        val result = mutableListOf<InlineNode>()
+        val result = ArrayList<InlineNode>(inlines.size)
         var index = 0
         while (index < inlines.size) {
             val mention = inlines[index] as? InlineNode.Link

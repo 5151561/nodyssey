@@ -3,6 +3,7 @@ package io.github.nodyssey.data.offline
 import android.os.StatFs
 import java.io.File
 import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * [OfflineFileStore] on this device's filesystem.
@@ -20,15 +21,52 @@ class AndroidOfflineFileStore(
 ) : OfflineFileStore {
     private val images = File(root, "images")
 
+    /**
+     * In-memory index of stored image file names so [fileOf] (called on every Coil image request)
+     * avoids SHA-256 hashing and filesystem `stat()` syscalls when no offline images are stored or
+     * when the requested URL is not in the offline store.
+     */
+    @Volatile
+    private var storedNames: MutableSet<String>? = null
+
+    private fun index(): MutableSet<String> {
+        storedNames?.let { return it }
+        return synchronized(this) {
+            storedNames?.let { return@synchronized it }
+            val loaded = ConcurrentHashMap.newKeySet<String>()
+            images.list()?.let { loaded.addAll(it) }
+            storedNames = loaded
+            loaded
+        }
+    }
+
     override fun nameOf(url: String): String {
         val digest = MessageDigest.getInstance("SHA-256").digest(url.toByteArray())
-        return digest.joinToString(separator = "") { byte -> "%02x".format(byte) }
+        val chars = CharArray(digest.size * 2)
+        for (i in digest.indices) {
+            val v = digest[i].toInt() and 0xFF
+            chars[i * 2] = HEX_CHARS[v ushr 4]
+            chars[i * 2 + 1] = HEX_CHARS[v and 0x0F]
+        }
+        return String(chars)
     }
 
     override fun hasStored(url: String): Boolean = fileOf(url) != null
 
     /** The stored file for this URL, or null when this device does not have it. */
-    fun fileOf(url: String): File? = File(images, nameOf(url)).takeIf { it.isFile }
+    fun fileOf(url: String): File? {
+        val names = index()
+        if (names.isEmpty()) return null
+        val name = nameOf(url)
+        if (name !in names) return null
+        val file = File(images, name)
+        return if (file.isFile) {
+            file
+        } else {
+            names.remove(name)
+            null
+        }
+    }
 
     override fun write(
         name: String,
@@ -37,15 +75,23 @@ class AndroidOfflineFileStore(
         images.mkdirs()
         val file = File(images, name)
         file.writeBytes(bytes)
+        index().add(name)
         return file.length()
     }
 
     override fun sweep(keep: Set<String>) {
-        images.listFiles()?.forEach { file -> if (file.name !in keep) file.delete() }
+        val names = index()
+        images.listFiles()?.forEach { file ->
+            if (file.name !in keep) {
+                file.delete()
+                names.remove(file.name)
+            }
+        }
     }
 
     override fun clear() {
         images.deleteRecursively()
+        storedNames?.clear()
     }
 
     /**
@@ -66,13 +112,18 @@ class AndroidOfflineFileStore(
     }
 
     companion object {
+        private val HEX_CHARS = "0123456789abcdef".toCharArray()
+        private val instances = ConcurrentHashMap<String, AndroidOfflineFileStore>()
+
         /**
-         * Opens the one directory downloads live in.
-         *
-         * A factory rather than a shared instance because the class holds nothing but that path:
-         * the dependency graph and the image loader each build their own, and there is no state for
-         * the two to disagree about.
+         * Opens the one directory downloads live in, sharing one in-memory index per canonical
+         * directory so writes from the offline engine immediately become visible to Coil's
+         * [OfflineImageInterceptor].
          */
-        fun of(filesDir: File) = AndroidOfflineFileStore(File(filesDir, "offline"))
+        fun of(filesDir: File): AndroidOfflineFileStore {
+            val offlineRoot = File(filesDir, "offline")
+            val key = runCatching { offlineRoot.canonicalPath }.getOrElse { offlineRoot.absolutePath }
+            return instances.computeIfAbsent(key) { AndroidOfflineFileStore(offlineRoot) }
+        }
     }
 }

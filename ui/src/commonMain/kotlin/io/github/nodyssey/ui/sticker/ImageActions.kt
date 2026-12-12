@@ -131,7 +131,7 @@ fun ImageActionsSheet(
     val scope = rememberCoroutineScope()
     val saver = rememberImageGallerySaver(remember { AppDispatchers() })
     val request = state.request ?: return
-    val library = LocalStickerLibrary.current
+    val library = currentStickerLibrary()
     val uriHandler = LocalUriHandler.current
     val copy = rememberClipboardCopy()
     val mine by remember(library) { library?.mine ?: flowOf(emptyList()) }.collectAsStateWithLifecycle(emptyList())

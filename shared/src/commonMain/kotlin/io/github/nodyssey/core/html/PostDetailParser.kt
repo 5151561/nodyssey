@@ -131,17 +131,35 @@ object PostDetailParser {
      * device yet, so this checks every element in the header strip — plus the strip's bare text,
      * in case the marker is not wrapped at all — and takes whatever starts like the marker.
      */
-    private fun findEditedMarker(contentInfo: Element): FloorEditTime? =
-        (contentInfo.select("*").map { it.ownText() } + contentInfo.ownText())
-            .map { it.trim() }
-            .firstOrNull { EDITED_MARKER.containsMatchIn(it) }
-            ?.let { marker ->
-                // "edited 5min ago" → "5min ago"; a bare 已编辑 leaves nothing, which is the null the
-                // marker renders without a time. The absolute stamp is the blob's alone — the
-                // marker's markup has never been captured, so nothing here may claim to hold it.
-                FloorEditTime(
-                    relative = EDITED_MARKER.replaceFirst(marker, "").trim(*MARKER_SEPARATORS).ifBlank { null },
-                    absolute = null,
-                )
+    private fun findEditedMarker(contentInfo: Element): FloorEditTime? {
+        // Walk elements directly without allocating `select("*")` + intermediate lists on every
+        // unedited comment floor.
+        matchEditedMarker(contentInfo.ownText())?.let { return it }
+        val stack = ArrayDeque<Element>()
+        val children = contentInfo.children()
+        for (i in children.size - 1 downTo 0) {
+            stack.addLast(children[i])
+        }
+        while (stack.isNotEmpty()) {
+            val current = stack.removeLast()
+            matchEditedMarker(current.ownText())?.let { return it }
+            val nested = current.children()
+            for (i in nested.size - 1 downTo 0) {
+                stack.addLast(nested[i])
             }
+        }
+        return null
+    }
+
+    private fun matchEditedMarker(ownText: String): FloorEditTime? {
+        val marker = ownText.trim()
+        if (marker.isEmpty() || !EDITED_MARKER.containsMatchIn(marker)) return null
+        // "edited 5min ago" → "5min ago"; a bare 已编辑 leaves nothing, which is the null the
+        // marker renders without a time. The absolute stamp is the blob's alone — the
+        // marker's markup has never been captured, so nothing here may claim to hold it.
+        return FloorEditTime(
+            relative = EDITED_MARKER.replaceFirst(marker, "").trim(*MARKER_SEPARATORS).ifBlank { null },
+            absolute = null,
+        )
+    }
 }

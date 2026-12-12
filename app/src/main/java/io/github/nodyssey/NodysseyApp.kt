@@ -119,38 +119,34 @@ open class NodysseyApp :
         enableDebugStrictMode()
 
         NotificationChannels.ensure(this)
-        // 应用内更新 asks once per launch: the dot on 设置 and 我的 is there from the first frame, and a
-        // release the user has not been told about raises the reminder dialog. Not forced, so the
-        // stored answer covers most launches and GitHub is asked at most once every few hours; a
-        // failure updates nothing and says nothing.
-        //
-        // Read once rather than collected: this is a decision made at launch, and a setting flipped
-        // later takes effect at the next launch, which is the only thing it can mean.
-        //
-        // The updater is resolved here rather than inside the coroutine: building it reads the
-        // installed version out of PackageManager, and doing that on a background coroutine that can
-        // outlive the caller means doing it against an environment that may already be gone.
-        val updates = container.appUpdateRepository
-        applicationScope.launch {
+        // Warm the hot replay-1 mirror before the first image request arrives so memory-cache hits
+        // do not wait on DataStore.
+        imagesOnWifiOnly
+        // Defer WorkManager initialization, update-client graph creation, and background schedulers
+        // off the main thread so Application.onCreate() finishes before the first frame without
+        // blocking on SQLite, JobScheduler, Keystore, or OkHttp construction.
+        applicationScope.launch(Dispatchers.IO) {
+            // 离线内容保留 has to sweep a device nobody has opened 收藏 on for a fortnight, which is
+            // exactly the case a check at screen-open misses. Scheduled unconditionally and cheap: the
+            // sweep does nothing on a device that has downloaded nothing.
+            OfflineWork.ensureMaintenance(this@NodysseyApp)
+        }
+        applicationScope.launch(Dispatchers.IO) {
+            // `container.appVersion` was already resolved above for the crash handler, so resolving
+            // `appUpdateRepository` here does not touch PackageManager on a background thread while
+            // keeping gitHubClient / appDns / proxySettings off the main thread at launch.
             if (container.settingsRepository.settings.first().updateCheckOnLaunch) {
-                updates.checkOnLaunch()
+                container.appUpdateRepository.checkOnLaunch()
             }
         }
-        // 离线内容保留 has to sweep a device nobody has opened 收藏 on for a fortnight, which is
-        // exactly the case a check at screen-open misses. Scheduled unconditionally and cheap: the
-        // sweep does nothing on a device that has downloaded nothing.
-        OfflineWork.ensureMaintenance(this)
         // The scheduler follows the settings SSOT rather than being poked from the settings screen,
         // so the schedule is correct even when a setting changes without that screen ever opening.
-        applicationScope.launch {
+        applicationScope.launch(Dispatchers.IO) {
             container.settingsRepository.settings
                 .map(NotificationPollScheduler::specOf)
                 .distinctUntilChanged()
                 .collect { spec -> NotificationPollScheduler.sync(this@NodysseyApp, spec) }
         }
-        // Warm the hot replay-1 mirror before the first image request arrives so memory-cache hits
-        // do not wait on DataStore.
-        imagesOnWifiOnly
         // The image loader's fade, for the same reason and by the same route: it is a process-level
         // object that cannot read the setting itself. See [EinkAwareCrossfade].
         applicationScope.launch {

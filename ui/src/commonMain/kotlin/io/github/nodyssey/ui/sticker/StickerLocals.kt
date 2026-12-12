@@ -23,6 +23,17 @@ import kotlinx.coroutines.flow.asStateFlow
 val LocalStickerLibrary = staticCompositionLocalOf<StickerLibrary?> { null }
 
 /**
+ * Lazy supplier for [StickerLibrary] used by [io.github.nodyssey.NodysseyChrome] so the first frame
+ * does not eagerly construct `StickerLibrary`, `imageHostClient`, `KeystoreSecretCipher`, or Room's
+ * sticker DAO until a screen actually reads the library.
+ */
+internal val LocalStickerLibraryProvider = staticCompositionLocalOf<(() -> StickerLibrary)?> { null }
+
+@Composable
+internal fun currentStickerLibrary(): StickerLibrary? =
+    LocalStickerLibrary.current ?: LocalStickerLibraryProvider.current?.invoke()
+
+/**
  * Where the sticker screens lead: 表情管理 (the panel's gear), its GitHub 订阅 (添加表情's 管理),
  * 添加表情 itself, and 图床设置 for a reader with no host connected yet.
  *

@@ -9,6 +9,7 @@ import coil3.request.ImageResult
 import io.github.plaza.designsys.image.AllowMeteredImage
 import io.github.plaza.designsys.image.ImagesDeferredException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.first
 
 /**
@@ -29,13 +30,23 @@ class ImageNetworkPolicyInterceptor(
     private val hasUnmeteredNetwork: () -> Boolean,
 ) : Interceptor {
     override suspend fun intercept(chain: Interceptor.Chain): ImageResult {
+        val original = chain.request
+        // Fast-path: read replay cache synchronously when available, and skip the
+        // ConnectivityManager Binder IPC entirely when wifi-only is disabled or user-overridden.
+        val wifiOnly =
+            if (imagesOnWifiOnly is SharedFlow<Boolean>) {
+                imagesOnWifiOnly.replayCache.firstOrNull() ?: imagesOnWifiOnly.first()
+            } else {
+                imagesOnWifiOnly.first()
+            }
         val deferred =
-            shouldDeferImage(
-                request = chain.request,
-                imagesOnWifiOnly = imagesOnWifiOnly.first(),
-                hasUnmeteredNetwork = hasUnmeteredNetwork(),
-            )
-        val request = if (deferred) chain.request.withoutNetwork() else chain.request
+            if (!wifiOnly || original.getExtra(AllowMeteredImage)) {
+                false
+            } else {
+                !hasUnmeteredNetwork()
+            }
+        if (!deferred) return chain.proceed()
+        val request = original.withoutNetwork()
         val result = chain.withRequest(request).proceed()
         /*
          * Re-label the failure as ours.
@@ -46,7 +57,7 @@ class ImageNetworkPolicyInterceptor(
          * whose only problem was this switch plus a VPN whose tunnel does not report NOT_METERED).
          * The app declined on purpose; it should say so — and offer to fetch it anyway.
          */
-        return if (deferred && result is ErrorResult) {
+        return if (result is ErrorResult) {
             ErrorResult(
                 image = result.image,
                 request = result.request,

@@ -12,12 +12,15 @@ import kotlin.coroutines.resume
  * land. Sharing it rather than copying out of it means there is no moment where one side has a
  * cookie the other does not — and it persists across launches for free.
  */
-class WebViewCookieStore(
-    private val cookieManager: CookieManager = CookieManager.getInstance(),
+class WebViewCookieStore private constructor(
+    private val cookieManagerProvider: () -> CookieManager,
 ) : SessionCookieStore {
+    constructor() : this({ CookieManager.getInstance() })
 
-    init {
-        cookieManager.setAcceptCookie(true)
+    constructor(cookieManager: CookieManager) : this({ cookieManager })
+
+    private val cookieManager: CookieManager by lazy {
+        cookieManagerProvider().apply { setAcceptCookie(true) }
     }
 
     override fun cookieHeader(url: String): String? = cookieManager.getCookie(url)

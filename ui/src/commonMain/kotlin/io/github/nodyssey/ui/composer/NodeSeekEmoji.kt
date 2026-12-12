@@ -19,9 +19,9 @@ import io.github.nodyssey.ui.resources.composer_emoji_group_fluent
 import io.github.nodyssey.ui.resources.composer_emoji_group_onion
 import io.github.nodyssey.ui.resources.composer_emoji_stickers_pending
 import io.github.nodyssey.ui.resources.sticker_manage_title
-import io.github.nodyssey.ui.sticker.LocalStickerLibrary
 import io.github.nodyssey.ui.sticker.LocalStickerNavigation
 import io.github.nodyssey.ui.sticker.StickerPanelHost
+import io.github.nodyssey.ui.sticker.currentStickerLibrary
 import io.github.nodyssey.ui.sticker.folderEntries
 import io.github.plaza.designsys.component.ImageFallback
 import io.github.plaza.designsys.editor.EmojiEntry
@@ -154,7 +154,7 @@ fun NodeSeekEmojiPanel(
     }
     // 我的, the subscribed packs and the site's own, in the order 表情管理 keeps; with no library — a
     // preview — the panel is the site's packs alone.
-    val library = LocalStickerLibrary.current
+    val library = currentStickerLibrary()
     if (library == null) {
         panel(NodeSeekEmojiGroups)
     } else {
@@ -172,7 +172,7 @@ fun NodeSeekEmojiPanel(
  */
 @Composable
 fun rememberStickerPictures(): InlinePictures {
-    val library = LocalStickerLibrary.current
+    val library = currentStickerLibrary()
     val mine by remember(library) { library?.mine ?: flowOf(emptyList()) }.collectAsStateWithLifecycle(emptyList())
     val subscriptions by remember(library) { library?.subscriptions ?: flowOf(emptyList()) }
         .collectAsStateWithLifecycle(emptyList())

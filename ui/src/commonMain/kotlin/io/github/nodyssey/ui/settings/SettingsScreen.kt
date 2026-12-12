@@ -119,7 +119,7 @@ import io.github.nodyssey.ui.resources.sticker_manage_title
 import io.github.nodyssey.ui.richtext.PostRichContent
 import io.github.nodyssey.ui.settings.theme.ThemeSummaryDot
 import io.github.nodyssey.ui.settings.theme.themeSummary
-import io.github.nodyssey.ui.sticker.LocalStickerLibrary
+import io.github.nodyssey.ui.sticker.currentStickerLibrary
 import io.github.plaza.core.richtext.InlineNode
 import io.github.plaza.core.richtext.RichNode
 import io.github.plaza.designsys.component.ChoiceSegments
@@ -875,7 +875,7 @@ private fun SettingsWidePreview() {
  */
 @Composable
 private fun StickersRow(onClick: () -> Unit) {
-    val library = LocalStickerLibrary.current ?: return
+    val library = currentStickerLibrary() ?: return
     val mine by remember(library) { library.mine }.collectAsStateWithLifecycle(emptyList())
     val subscriptions by remember(library) { library.subscriptions }.collectAsStateWithLifecycle(emptyList())
     GroupedRow(

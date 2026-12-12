@@ -231,7 +231,7 @@ class DefaultAppContainer(
      * [liveProxyConfig] can empty it when the proxy setting changes without reaching into a client
      * that may not have been built yet.
      */
-    private val connectionPool = ConnectionPool()
+    private val connectionPool = ConnectionPool(maxIdleConnections = 16, keepAliveDuration = 5, TimeUnit.MINUTES)
 
     /**
      * See [LiveProxyConfig] — the synchronous read the clients' routing needs on their own threads.

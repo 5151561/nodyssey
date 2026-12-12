@@ -23,14 +23,23 @@ data class CachedThread(
     val comments: List<CommentEntity>,
 )
 
+private val COMMENT_ORDER: Comparator<CommentEntity> = compareBy({ it.page }, { it.position })
+
 fun CachedThread.toSnapshot(): ThreadSnapshot {
-    val ordered = comments.sortedWith(compareBy({ it.page }, { it.position }))
+    val ordered = comments.sortedWith(COMMENT_ORDER)
+    val contentList = ArrayList<PostContent>(ordered.size)
+    val pageList = ArrayList<Int>(ordered.size)
+    for (i in ordered.indices) {
+        val comment = ordered[i]
+        contentList.add(comment.content)
+        pageList.add(comment.page)
+    }
     return ThreadSnapshot(
         postId = detail.postId,
         title = detail.title,
         body = detail.body,
-        comments = ordered.map { it.content },
-        commentPages = ordered.map { it.page },
+        comments = contentList,
+        commentPages = pageList,
         firstLoadedPage = detail.firstLoadedPage,
         lastLoadedPage = detail.lastLoadedPage,
         totalPages = detail.totalPages,
