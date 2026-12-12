@@ -24,6 +24,37 @@ internal object SiteHtml {
     }
 
     /**
+     * Parses only the main content column (`#nsk-body-left` up to `#nsk-right-panel-container` or
+     * `<footer>`) when a full NodeSeek page is passed, avoiding Ksoup tokenization and DOM
+     * allocation for `<head>`, `<header>`, SVG icon sprites, sidebars, footer, and inline scripts.
+     *
+     * Falls back seamlessly to [parse] for minimal HTML fragments or reshaped layouts.
+     */
+    fun parseMainBody(html: String): Document {
+        val slice = sliceMainBody(html) ?: html
+        return parse(slice)
+    }
+
+    private fun sliceMainBody(html: String): String? {
+        val start =
+            html.indexOf(BODY_LEFT_DOUBLE_QUOTE).takeIf { it >= 0 }
+                ?: html.indexOf(BODY_LEFT_SINGLE_QUOTE).takeIf { it >= 0 }
+                ?: return null
+        val end =
+            html.indexOf(RIGHT_PANEL_DOUBLE_QUOTE, start).takeIf { it > start }
+                ?: html.indexOf(RIGHT_PANEL_SINGLE_QUOTE, start).takeIf { it > start }
+                ?: html.indexOf(FOOTER_OPEN, start).takeIf { it > start }
+                ?: return null
+        return html.substring(start, end)
+    }
+
+    private const val BODY_LEFT_DOUBLE_QUOTE = "<div id=\"nsk-body-left\""
+    private const val BODY_LEFT_SINGLE_QUOTE = "<div id='nsk-body-left'"
+    private const val RIGHT_PANEL_DOUBLE_QUOTE = "<div id=\"nsk-right-panel-container\""
+    private const val RIGHT_PANEL_SINGLE_QUOTE = "<div id='nsk-right-panel-container'"
+    private const val FOOTER_OPEN = "<footer"
+
+    /**
      * Cloudflare's Email Address Obfuscation, undone.
      *
      * The site is behind Cloudflare with that feature on, so an email address an author typed

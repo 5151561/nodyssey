@@ -24,85 +24,85 @@ fun parseMarkdown(
     var index = 0
     while (index < lines.size) {
         val line = lines[index]
-        when {
-            line.isBlank() -> index++
-
-            line.startsWith("```") -> {
-                val language = line.removePrefix("```").trim().ifBlank { null }
-                val code = mutableListOf<String>()
-                index++
-                while (index < lines.size && !lines[index].startsWith("```")) {
-                    code += lines[index++]
-                }
-                if (index < lines.size) index++
-                result += RichNode.CodeBlock(code.joinToString("\n"), language)
-            }
-
-            HEADING.matches(line) -> {
-                val match = requireNotNull(HEADING.matchEntire(line))
-                val level = match.groupValues[1].length
-                result += splitImages(parseInlines(match.groupValues[2], shortcode)) { RichNode.Heading(level, it) }
-                index++
-            }
-
-            DIVIDER.matches(line.trim()) -> {
-                result += RichNode.Divider
-                index++
-            }
-
-            line.startsWith(">") -> {
-                val quoted = mutableListOf<String>()
-                while (index < lines.size && lines[index].startsWith(">")) {
-                    quoted += lines[index++].removePrefix(">").removePrefix(" ")
-                }
-                result += RichNode.Quote(parseMarkdown(quoted.joinToString("\n"), shortcode))
-            }
-
-            UNORDERED_LIST.matches(line) || ORDERED_LIST.matches(line) -> {
-                val ordered = ORDERED_LIST.matches(line)
-                val matcher = if (ordered) ORDERED_LIST else UNORDERED_LIST
-                val items = mutableListOf<List<RichNode>>()
-                while (index < lines.size && matcher.matches(lines[index])) {
-                    val text = requireNotNull(matcher.matchEntire(lines[index])).groupValues[1]
-                    // Parsed as a document rather than as a paragraph: the site's own readmes write
-                    // `- #### 支持ipv6转发`, and a list item that only ever holds inlines shows the
-                    // hashes.
-                    items += parseMarkdown(text, shortcode)
-                    index++
-                }
-                result += RichNode.ListBlock(ordered = ordered, items = items)
-            }
-
-            isTableStart(lines, index) -> {
-                val cells = mutableListOf(tableCells(line).map { parseInlines(it, shortcode) })
-                // The header's underline carries only the alignment, which this table does not draw.
-                index += 2
-                while (index < lines.size && lines[index].isNotBlank() && lines[index].contains('|')) {
-                    cells += tableCells(lines[index]).map { parseInlines(it, shortcode) }
-                    index++
-                }
-                result += RichNode.Table(cells)
-            }
-
-            blockImage(line.trim()) != null -> {
-                result += requireNotNull(blockImage(line.trim()))
-                index++
-            }
-
-            else -> {
-                val paragraph = mutableListOf(line)
-                index++
-                while (index < lines.size && lines[index].isNotBlank() && !startsBlock(lines, index)) {
-                    paragraph += lines[index++]
-                }
-                val inlines = mutableListOf<InlineNode>()
-                paragraph.forEachIndexed { lineIndex, value ->
-                    if (lineIndex > 0) inlines += InlineNode.LineBreak
-                    inlines += parseInlines(value, shortcode)
-                }
-                result += splitImages(inlines, RichNode::Paragraph)
-            }
+        if (line.isBlank()) {
+            index++
+            continue
         }
+        if (line.startsWith("```")) {
+            val language = line.removePrefix("```").trim().ifBlank { null }
+            val code = mutableListOf<String>()
+            index++
+            while (index < lines.size && !lines[index].startsWith("```")) {
+                code += lines[index++]
+            }
+            if (index < lines.size) index++
+            result += RichNode.CodeBlock(code.joinToString("\n"), language)
+            continue
+        }
+        val heading = matchHeading(line)
+        if (heading != null) {
+            val level = heading.groupValues[1].length
+            result += splitImages(parseInlines(heading.groupValues[2], shortcode)) { RichNode.Heading(level, it) }
+            index++
+            continue
+        }
+        if (isDividerLine(line)) {
+            result += RichNode.Divider
+            index++
+            continue
+        }
+        if (line.startsWith(">")) {
+            val quoted = mutableListOf<String>()
+            while (index < lines.size && lines[index].startsWith(">")) {
+                quoted += lines[index++].removePrefix(">").removePrefix(" ")
+            }
+            result += RichNode.Quote(parseMarkdown(quoted.joinToString("\n"), shortcode))
+            continue
+        }
+        val unorderedMatch = matchUnorderedList(line)
+        val orderedMatch = if (unorderedMatch == null) matchOrderedList(line) else null
+        if (unorderedMatch != null || orderedMatch != null) {
+            val ordered = orderedMatch != null
+            val items = mutableListOf<List<RichNode>>()
+            var firstMatch = orderedMatch ?: unorderedMatch
+            while (index < lines.size) {
+                val m = firstMatch ?: if (ordered) matchOrderedList(lines[index]) else matchUnorderedList(lines[index])
+                firstMatch = null
+                if (m == null) break
+                // Parsed as a document rather than as a paragraph: the site's own readmes write
+                // `- #### 支持ipv6转发`, and a list item that only ever holds inlines shows the
+                // hashes.
+                items += parseMarkdown(m.groupValues[1], shortcode)
+                index++
+            }
+            result += RichNode.ListBlock(ordered = ordered, items = items)
+            continue
+        }
+        if (isTableStart(lines, index)) {
+            val cells = mutableListOf(tableCells(line).map { parseInlines(it, shortcode) })
+            // The header's underline carries only the alignment, which this table does not draw.
+            index += 2
+            while (index < lines.size && lines[index].isNotBlank() && lines[index].contains('|')) {
+                cells += tableCells(lines[index]).map { parseInlines(it, shortcode) }
+                index++
+            }
+            result += RichNode.Table(cells)
+            continue
+        }
+        val image = blockImageOfLine(line)
+        if (image != null) {
+            result += image
+            index++
+            continue
+        }
+        val inlines = mutableListOf<InlineNode>()
+        inlines += parseInlines(line, shortcode)
+        index++
+        while (index < lines.size && lines[index].isNotBlank() && !startsBlock(lines, index)) {
+            inlines += InlineNode.LineBreak
+            inlines += parseInlines(lines[index++], shortcode)
+        }
+        result += splitImages(inlines, RichNode::Paragraph)
     }
     return result
 }
@@ -194,14 +194,63 @@ private fun startsBlock(
     index: Int,
 ): Boolean {
     val line = lines[index]
-    return line.startsWith("```") ||
-        line.startsWith(">") ||
-        HEADING.matches(line) ||
-        DIVIDER.matches(line.trim()) ||
-        UNORDERED_LIST.matches(line) ||
-        ORDERED_LIST.matches(line) ||
-        isTableStart(lines, index) ||
-        blockImage(line.trim()) != null
+    if (line.isEmpty()) return false
+    if (line.startsWith("```") || line.startsWith(">")) return true
+    if (matchHeading(line) != null) return true
+    if (isDividerLine(line)) return true
+    if (matchUnorderedList(line) != null || matchOrderedList(line) != null) return true
+    if (isTableStart(lines, index)) return true
+    return blockImageOfLine(line) != null
+}
+
+private fun firstNonSpace(line: String): Int {
+    var i = 0
+    while (i < line.length && line[i].isWhitespace()) i++
+    return i
+}
+
+private fun matchHeading(line: String): MatchResult? {
+    var spaces = 0
+    while (spaces < line.length && spaces < 4 && line[spaces] == ' ') spaces++
+    if (spaces > 3 || spaces >= line.length || line[spaces] != '#') return null
+    return HEADING.matchEntire(line)
+}
+
+private fun isDividerLine(line: String): Boolean {
+    val start = firstNonSpace(line)
+    if (start >= line.length) return false
+    val c = line[start]
+    if (c != '-' && c != '*') return false
+    var end = line.length
+    while (end > start && line[end - 1].isWhitespace()) end--
+    if (end - start < 3) return false
+    for (i in start until end) {
+        if (line[i] != c) return false
+    }
+    return true
+}
+
+private fun matchUnorderedList(line: String): MatchResult? {
+    val start = firstNonSpace(line)
+    if (start >= line.length) return null
+    val c = line[start]
+    if (c != '-' && c != '*' && c != '+') return null
+    if (start + 1 >= line.length || !line[start + 1].isWhitespace()) return null
+    return UNORDERED_LIST.matchEntire(line)
+}
+
+private fun matchOrderedList(line: String): MatchResult? {
+    val start = firstNonSpace(line)
+    if (start >= line.length || line[start] !in '0'..'9') return null
+    return ORDERED_LIST.matchEntire(line)
+}
+
+private fun blockImageOfLine(line: String): RichNode.BlockImage? {
+    val start = firstNonSpace(line)
+    if (start >= line.length) return null
+    val c = line[start]
+    if (c != '!' && c != '[') return null
+    return blockImage(line.trim())
 }
 
 /** A `:name:` that resolved: the sticker it stands for, and the index just past its closing colon. */
@@ -313,19 +362,25 @@ private fun parseInlines(
         pending.clear()
     }
 
-    while (index < text.length) {
+    val len = text.length
+    while (index < len) {
         val char = text[index]
-        val escaped = text.getOrNull(index + 1)
-        when {
-            // A backslash escapes punctuation only, so `C:\path` and `\n` stay as written.
-            char == '\\' && escaped != null && !escaped.isLetterOrDigit() && !escaped.isWhitespace() -> {
-                pending.append(escaped)
-                index += 2
+        when (char) {
+            '\\' -> {
+                val escaped = if (index + 1 < len) text[index + 1] else null
+                // A backslash escapes punctuation only, so `C:\path` and `\n` stay as written.
+                if (escaped != null && !escaped.isLetterOrDigit() && !escaped.isWhitespace()) {
+                    pending.append(escaped)
+                    index += 2
+                } else {
+                    pending.append(char)
+                    index++
+                }
             }
 
-            char == '`' -> {
+            '`' -> {
                 val fence = text.runLengthAt(index)
-                val close = text.indexOf("`".repeat(fence), index + fence)
+                val close = if (fence == 1) text.indexOf('`', index + 1) else text.indexOf("`".repeat(fence), index + fence)
                 if (close < 0) {
                     pending.append(char)
                     index++
@@ -343,7 +398,7 @@ private fun parseInlines(
             // Before emphasis rather than after: `:*:` is not a sticker either way, but the scan
             // that decides it is cheap and a shortcode never contains a delimiter, so the earlier
             // it is ruled out the less of the line each rule has to consider.
-            char == ':' -> {
+            ':' -> {
                 val sticker = shortcodeAt(text, index, shortcode)
                 if (sticker == null) {
                     pending.append(char)
@@ -355,8 +410,8 @@ private fun parseInlines(
                 }
             }
 
-            char == '!' && escaped == '[' -> {
-                val span = linkSpan(text, index + 1)
+            '!' -> {
+                val span = if (index + 1 < len && text[index + 1] == '[') linkSpan(text, index + 1) else null
                 if (span == null) {
                     pending.append(char)
                     index++
@@ -369,7 +424,7 @@ private fun parseInlines(
                 }
             }
 
-            char == '[' -> {
+            '[' -> {
                 val span = linkSpan(text, index)
                 if (span == null) {
                     pending.append(char)
@@ -381,7 +436,7 @@ private fun parseInlines(
                 }
             }
 
-            else -> {
+            '*', '_', '~' -> {
                 val emphasis = emphasisAt(text, index)
                 if (emphasis == null) {
                     pending.append(char)
@@ -396,6 +451,17 @@ private fun parseInlines(
                         )
                     index = emphasis.close + emphasis.delimiter.length
                 }
+            }
+
+            else -> {
+                val runStart = index
+                index++
+                while (index < len) {
+                    val c = text[index]
+                    if (c == '\\' || c == '`' || c == ':' || c == '!' || c == '[' || c == '*' || c == '_' || c == '~') break
+                    index++
+                }
+                pending.append(text, runStart, index)
             }
         }
     }

@@ -78,8 +78,18 @@ internal object PostConfigParser {
     private val json = Json { ignoreUnknownKeys = true }
 
     /** The blob's per-floor state, empty when the page carried none. The body is a comment here too. */
+    fun parse(html: String): PostConfig {
+        val decoded = SiteBootstrap.decodeOrNull(html) ?: return PostConfig()
+        return parseDecoded(decoded)
+    }
+
+    /** The blob's per-floor state, empty when the page carried none. The body is a comment here too. */
     fun parse(document: Document): PostConfig {
         val decoded = SiteBootstrap.decodeOrNull(document) ?: return PostConfig()
+        return parseDecoded(decoded)
+    }
+
+    private fun parseDecoded(decoded: String): PostConfig {
         val postData =
             try {
                 json.parseToJsonElement(decoded).jsonObject["postData"]?.jsonObject

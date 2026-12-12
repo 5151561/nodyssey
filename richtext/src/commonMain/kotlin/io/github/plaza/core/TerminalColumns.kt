@@ -43,6 +43,35 @@ object TerminalColumns {
         return column
     }
 
+    /**
+     * Advances a terminal column counter from [startIndex] to [endIndex] on [line].
+     *
+     * Lets callers scanning left-to-right across a single line maintain their column in O(L) total
+     * instead of calling [columnAt] from index 0 for every cell in O(L²).
+     */
+    fun advanceColumn(
+        line: String,
+        startIndex: Int,
+        endIndex: Int,
+        startColumn: Int = 0,
+    ): Int {
+        var column = startColumn
+        var index = startIndex
+        val limit = minOf(endIndex, line.length)
+        while (index < limit) {
+            val ch = line[index]
+            if (ch.code < 0x1100) {
+                column++
+                index++
+            } else {
+                val codePoint = codePointAt(line, index)
+                column += cellsFor(codePoint)
+                index += charCount(codePoint)
+            }
+        }
+        return column
+    }
+
     private inline fun forEachCodePoint(text: String, action: (Int) -> Unit) {
         var index = 0
         while (index < text.length) {
@@ -75,7 +104,7 @@ object TerminalColumns {
     /** Terminal cell width (`1` or `2`) of [codePoint]. */
     fun cellsOf(codePoint: Int): Int = cellsFor(codePoint)
 
-    private fun cellsFor(codePoint: Int): Int = if (isWide(codePoint)) 2 else 1
+    private fun cellsFor(codePoint: Int): Int = if (codePoint >= 0x1100 && isWide(codePoint)) 2 else 1
 
     private fun isWide(codePoint: Int): Boolean =
         codePoint in 0x1100..0x115F ||

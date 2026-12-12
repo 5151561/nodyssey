@@ -603,8 +603,8 @@ object NodeSeekSite {
      */
     private fun parseWebUrl(url: String): WebUrl? = WebUrl.parse(url)?.takeIf { it.userInfo == null }
 
-    private val POST_PATH = Regex("""/post-(\d+)(?:-(\d+))?""")
-    private val SPACE_PATH = Regex("""/space/(\d+)""")
+    private const val POST_PATH_PREFIX = "/post-"
+    private const val SPACE_PATH_PREFIX = "/space/"
 
     /**
      * Where the authenticated web view may go: the active site, plus whoever it hands sign-in to.
@@ -628,14 +628,70 @@ object NodeSeekSite {
 
     /** Extracts the post id (and page, when present) from `/post-703863-2`. */
     fun parsePostRoute(href: String?): PostRoute? {
-        val match = POST_PATH.find(href.orEmpty()) ?: return null
-        val id = match.groupValues[1].toLongOrNull() ?: return null
-        val page = match.groupValues[2].toIntOrNull() ?: 1
-        return PostRoute(id, page)
+        if (href.isNullOrEmpty()) return null
+        val len = href.length
+        var searchFrom = 0
+        while (searchFrom < len) {
+            val idx = href.indexOf(POST_PATH_PREFIX, searchFrom)
+            if (idx < 0) return null
+            var i = idx + POST_PATH_PREFIX.length
+            if (i < len && href[i] in '0'..'9') {
+                var id = 0L
+                var overflow = false
+                while (i < len && href[i] in '0'..'9') {
+                    val digit = href[i] - '0'
+                    if (id > (Long.MAX_VALUE - digit) / 10L) {
+                        overflow = true
+                    } else {
+                        id = id * 10L + digit
+                    }
+                    i++
+                }
+                if (overflow) return null
+                var page = 1
+                if (i + 1 < len && href[i] == '-' && href[i + 1] in '0'..'9') {
+                    i++
+                    var p = 0L
+                    while (i < len && href[i] in '0'..'9') {
+                        val digit = href[i] - '0'
+                        if (p <= Int.MAX_VALUE) {
+                            p = p * 10L + digit
+                        }
+                        i++
+                    }
+                    if (p <= Int.MAX_VALUE) {
+                        page = p.toInt()
+                    }
+                }
+                return PostRoute(id, page)
+            }
+            searchFrom = i
+        }
+        return null
     }
 
-    fun parseUid(href: String?): Long? =
-        SPACE_PATH.find(href.orEmpty())?.groupValues?.get(1)?.toLongOrNull()
+    fun parseUid(href: String?): Long? {
+        if (href.isNullOrEmpty()) return null
+        val len = href.length
+        var searchFrom = 0
+        while (searchFrom < len) {
+            val idx = href.indexOf(SPACE_PATH_PREFIX, searchFrom)
+            if (idx < 0) return null
+            var i = idx + SPACE_PATH_PREFIX.length
+            if (i < len && href[i] in '0'..'9') {
+                var uid = 0L
+                while (i < len && href[i] in '0'..'9') {
+                    val digit = href[i] - '0'
+                    if (uid > (Long.MAX_VALUE - digit) / 10L) return null
+                    uid = uid * 10L + digit
+                    i++
+                }
+                return uid
+            }
+            searchFrom = i
+        }
+        return null
+    }
 
     data class PostRoute(val postId: Long, val page: Int)
 

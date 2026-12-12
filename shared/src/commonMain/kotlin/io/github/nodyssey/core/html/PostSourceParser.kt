@@ -1,6 +1,5 @@
 package io.github.nodyssey.core.html
 
-import com.fleeksoft.ksoup.Ksoup
 import io.github.nodyssey.model.PostSource
 import io.github.nodyssey.model.PostSourceFloor
 import kotlinx.serialization.json.Json
@@ -35,7 +34,7 @@ internal object PostSourceParser {
      *   Both mean the source is not available, which is a different answer from "the post is empty".
      */
     fun parse(html: String, postId: Long): PostSource? {
-        val decoded = SiteBootstrap.decodeOrNull(Ksoup.parse(html)) ?: return null
+        val decoded = SiteBootstrap.decodeOrNull(html) ?: return null
         val postData =
             try {
                 json.parseToJsonElement(decoded).jsonObject["postData"]?.jsonObject

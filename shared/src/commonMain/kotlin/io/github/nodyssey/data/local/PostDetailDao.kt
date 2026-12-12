@@ -148,7 +148,10 @@ interface PostDetailDao {
             upsertDetail(detail.copy(body = body.copy(reactions = transform(body.reactions))))
             return
         }
-        val row = findComments(postId).firstOrNull { it.content.commentId == commentId } ?: return
+        val row =
+            findCommentsMatchingId(postId, commentId).firstOrNull { it.content.commentId == commentId }
+                ?: findComments(postId).firstOrNull { it.content.commentId == commentId }
+                ?: return
         upsertComments(
             listOf(row.copy(content = row.content.copy(reactions = transform(row.content.reactions)))),
         )
@@ -170,6 +173,23 @@ interface PostDetailDao {
 
     @Query("SELECT * FROM post_comments WHERE postId = :postId")
     suspend fun findComments(postId: Long): List<CommentEntity>
+
+    /**
+     * Narrowed lookup for [updateReactions]: filters by serialized `commentId` in SQLite so we
+     * deserialize only the matching comment row instead of every cached floor in the thread.
+     */
+    @Query("SELECT * FROM post_comments WHERE postId = :postId AND content LIKE '%\"commentId\":' || :commentId || '%'")
+    suspend fun findCommentsMatchingId(
+        postId: Long,
+        commentId: Long,
+    ): List<CommentEntity>
+
+    /**
+     * Raw serialized `PostContent` JSON strings for [postId], bypassing Room's `PostContent`
+     * `@TypeConverter` when callers only need a lightweight header field like `floor`.
+     */
+    @Query("SELECT content FROM post_comments WHERE postId = :postId")
+    suspend fun findRawCommentContents(postId: Long): List<String>
 
     @Upsert
     suspend fun upsertDetail(detail: PostDetailEntity)

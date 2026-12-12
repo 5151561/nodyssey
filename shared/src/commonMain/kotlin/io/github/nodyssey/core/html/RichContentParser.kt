@@ -48,24 +48,26 @@ object RichContentParser {
         val looseInlines = mutableListOf<InlineNode>()
 
         fun flushLoose() {
+            if (looseInlines.isEmpty()) return
             val trimmed = finishInlines(looseInlines)
             if (trimmed.isNotEmpty()) blocks += RichNode.Paragraph(trimmed)
             looseInlines.clear()
         }
 
         for (node in nodes) {
-            when {
-                node is TextNode -> {
-                    if (node.text().isNotBlank()) looseInlines += InlineNode.Text(node.text())
+            when (node) {
+                is TextNode -> {
+                    val text = node.text()
+                    if (text.isNotBlank()) looseInlines += InlineNode.Text(text)
                 }
 
-                node is Element -> {
+                is Element -> {
                     val parsedBlocks = parseBlockElement(node)
                     if (parsedBlocks != null) {
                         flushLoose()
                         blocks += parsedBlocks
                     } else {
-                        looseInlines += parseInlines(listOf(node))
+                        parseInlineNode(node, DEFAULT_INLINE_STYLE, looseInlines)
                     }
                 }
             }
@@ -143,12 +145,13 @@ object RichContentParser {
         val inlineNodes = mutableListOf<Node>()
 
         fun flushInlineNodes() {
+            if (inlineNodes.isEmpty()) return
             val inlines = finishInlines(parseInlines(inlineNodes))
             if (inlines.isNotEmpty()) blocks += run(inlines)
             inlineNodes.clear()
         }
 
-        element.childNodes().forEach { child ->
+        for (child in element.childNodes()) {
             // Checked before the image, because an app marker is an anchor and `blockImageElement`
             // accepts `<a><img></a>` — an unlucky marker containing an image would be read as one.
             val marker = child.appMarker()
@@ -186,6 +189,8 @@ object RichContentParser {
     /** The `vote` in `nsapp://vote?id=2871`, beside [StardustReceiveMarkup.KIND]. */
     private const val VOTE_KIND = "vote"
 
+    private val DEFAULT_INLINE_STYLE = InlineStyle()
+
     /**
      * The block this node's `nsapp://` marker stands for, or null when it is not one we draw.
      *
@@ -201,7 +206,7 @@ object RichContentParser {
                 element
             } else {
                 if (element.childNodeSize() == 0) return null
-                element.selectFirst(Selectors.APP_MARKER)
+                findAppMarkerAnchor(element)
             }
         val href = anchor?.attr(Selectors.APP_MARKER_ATTR) ?: return null
         if (!href.startsWith(Selectors.APP_MARKER_SCHEME)) return null
@@ -213,12 +218,60 @@ object RichContentParser {
         }
     }
 
+    private fun findAppMarkerAnchor(root: Element): Element? {
+        for (child in root.children()) {
+            if (child.tagName() == "a" &&
+                child.hasAttr(Selectors.APP_MARKER_ATTR) &&
+                child.attr(Selectors.APP_MARKER_ATTR).startsWith(Selectors.APP_MARKER_SCHEME)
+            ) {
+                return child
+            }
+            if (child.childNodeSize() > 0) {
+                findAppMarkerAnchor(child)?.let { return it }
+            }
+        }
+        return null
+    }
+
     /** Accepts both a bare image and the common `<a><img></a>` image-link markup. */
     private fun Node.blockImageElement(): Element? {
         val element = this as? Element ?: return null
         if (element.tagName() == "img") return element.takeUnless(::isSticker)
-        if (element.childNodeSize() == 0 || element.text().isNotBlank()) return null
-        return element.select("img").singleOrNull()?.takeUnless(::isSticker)
+        if (element.childNodeSize() == 0) return null
+        // Single-pass check equivalent to `element.text().isBlank() && element.select("img").singleOrNull()`
+        // without allocating StringBuilders or compiling CSS selectors on every inline element.
+        var foundImg: Element? = null
+        var aborted = false
+
+        fun walk(el: Element) {
+            for (child in el.childNodes()) {
+                if (aborted) return
+                when (child) {
+                    is TextNode -> {
+                        if (child.text().isNotBlank()) {
+                            aborted = true
+                            return
+                        }
+                    }
+
+                    is Element -> {
+                        if (child.tagName() == "img") {
+                            if (foundImg != null) {
+                                aborted = true
+                                return
+                            }
+                            foundImg = child
+                        } else if (child.childNodeSize() > 0) {
+                            walk(child)
+                        }
+                    }
+                }
+            }
+        }
+
+        walk(element)
+        if (aborted) return null
+        return foundImg?.takeUnless(::isSticker)
     }
 
     private fun blockImage(element: Element): RichNode {
@@ -292,7 +345,7 @@ object RichContentParser {
     }
 
     private fun codeBlock(element: Element): RichNode {
-        val code = element.selectFirst("code")
+        val code = findFirstTag(element, "code")
         val language = code?.classNames()
             ?.firstOrNull { it.startsWith("language-") }
             ?.removePrefix("language-")
@@ -322,74 +375,137 @@ object RichContentParser {
      * one of them into prose the reader could see but not follow.
      */
     private fun table(element: Element): RichNode {
-        val cells = element.select("tr").map { row ->
-            row.select("th, td").map { finishInlines(parseInlines(it.childNodes())) }
-        }.filter { it.isNotEmpty() }
-        return RichNode.Table(cells)
+        val rows = ArrayList<List<List<InlineNode>>>()
+        collectTableRows(element, rows)
+        return RichNode.Table(rows)
+    }
+
+    private fun collectTableRows(root: Element, out: MutableList<List<List<InlineNode>>>) {
+        for (child in root.children()) {
+            if (child.tagName() == "tr") {
+                val rowCells = ArrayList<List<InlineNode>>()
+                collectTableCells(child, rowCells)
+                if (rowCells.isNotEmpty()) out.add(rowCells)
+            }
+            if (child.childNodeSize() > 0) {
+                collectTableRows(child, out)
+            }
+        }
+    }
+
+    private fun collectTableCells(root: Element, out: MutableList<List<InlineNode>>) {
+        for (child in root.children()) {
+            val tag = child.tagName()
+            if (tag == "th" || tag == "td") {
+                out.add(finishInlines(parseInlines(child.childNodes())))
+            }
+            if (child.childNodeSize() > 0) {
+                collectTableCells(child, out)
+            }
+        }
+    }
+
+    private fun findFirstTag(root: Element, tagName: String): Element? {
+        for (child in root.children()) {
+            if (child.tagName() == tagName) return child
+            if (child.childNodeSize() > 0) {
+                findFirstTag(child, tagName)?.let { return it }
+            }
+        }
+        return null
     }
 
     // --- Inline -------------------------------------------------------------
 
     private fun parseInlines(
         nodes: List<Node>,
-        style: InlineStyle = InlineStyle(),
+        style: InlineStyle = DEFAULT_INLINE_STYLE,
     ): List<InlineNode> {
-        val result = mutableListOf<InlineNode>()
+        val result = ArrayList<InlineNode>(nodes.size)
         for (node in nodes) {
-            when (node) {
-                is TextNode -> if (node.text().isNotEmpty()) result += InlineNode.Text(node.text(), style)
-
-                is Element -> when (node.tagName()) {
-                    "br" -> result += InlineNode.LineBreak
-
-                    "strong", "b" -> result += parseInlines(node.childNodes(), style.copy(bold = true))
-
-                    "em", "i" -> result += parseInlines(node.childNodes(), style.copy(italic = true))
-
-                    "del", "s", "strike" ->
-                        result += parseInlines(node.childNodes(), style.copy(strikethrough = true))
-
-                    "code" -> result += InlineNode.Text(node.wholeText(), style.copy(code = true))
-
-                    /*
-                     * An app marker that reached the inline flow anyway — wrapped in `<strong>`, say,
-                     * so neither block path caught it. Dropped rather than linked: its `href` is
-                     * `javascript://void(0)` and its text is the raw `nsapp://vote?id=2871`, which is
-                     * exactly the broken rendering this parser exists to stop.
-                     */
-                    "a" -> if (node.appMarker() == null) result += link(node, style)
-
-                    // Ordinary images stay in the tree too — a table cell has no block to promote
-                    // them into, and dropping them here is how a post whose screenshots sat in a
-                    // 2×2 layout table lost all four.
-                    "img" ->
-                        NodeSeekSite.absoluteUrl(node.attr("src"))?.let {
-                            val alt = node.attr("alt").ifBlank { null }
-                            result +=
-                                if (isSticker(node)) {
-                                    InlineNode.Sticker(it, alt)
-                                } else {
-                                    InlineNode.Image(it, alt)
-                                }
-                        }
-
-                    else -> result += parseInlines(node.childNodes(), style)
-                }
-            }
+            parseInlineNode(node, style, result)
         }
         return result
     }
 
-    private fun link(element: Element, style: InlineStyle): List<InlineNode> {
+    private fun parseInlineNode(
+        node: Node,
+        style: InlineStyle,
+        result: MutableList<InlineNode>,
+    ) {
+        when (node) {
+            is TextNode -> {
+                val text = node.text()
+                if (text.isNotEmpty()) result += InlineNode.Text(text, style)
+            }
+
+            is Element -> when (node.tagName()) {
+                "br" -> result += InlineNode.LineBreak
+
+                "strong", "b" -> {
+                    val boldStyle = style.copy(bold = true)
+                    for (child in node.childNodes()) parseInlineNode(child, boldStyle, result)
+                }
+
+                "em", "i" -> {
+                    val italicStyle = style.copy(italic = true)
+                    for (child in node.childNodes()) parseInlineNode(child, italicStyle, result)
+                }
+
+                "del", "s", "strike" -> {
+                    val strikeStyle = style.copy(strikethrough = true)
+                    for (child in node.childNodes()) parseInlineNode(child, strikeStyle, result)
+                }
+
+                "code" -> result += InlineNode.Text(node.wholeText(), style.copy(code = true))
+
+                /*
+                 * An app marker that reached the inline flow anyway — wrapped in `<strong>`, say,
+                 * so neither block path caught it. Dropped rather than linked: its `href` is
+                 * `javascript://void(0)` and its text is the raw `nsapp://vote?id=2871`, which is
+                 * exactly the broken rendering this parser exists to stop.
+                 */
+                "a" -> if (node.appMarker() == null) appendLink(node, style, result)
+
+                // Ordinary images stay in the tree too — a table cell has no block to promote
+                // them into, and dropping them here is how a post whose screenshots sat in a
+                // 2×2 layout table lost all four.
+                "img" ->
+                    NodeSeekSite.absoluteUrl(node.attr("src"))?.let {
+                        val alt = node.attr("alt").ifBlank { null }
+                        result +=
+                            if (isSticker(node)) {
+                                InlineNode.Sticker(it, alt)
+                            } else {
+                                InlineNode.Image(it, alt)
+                            }
+                    }
+
+                else -> {
+                    for (child in node.childNodes()) parseInlineNode(child, style, result)
+                }
+            }
+        }
+    }
+
+    private fun appendLink(
+        element: Element,
+        style: InlineStyle,
+        result: MutableList<InlineNode>,
+    ) {
         val url = NodeSeekSite.absoluteUrl(element.attr("href"))
         val text = element.text()
         // An anchor wrapping only an image should still render as the image.
-        if (text.isBlank()) return parseInlines(element.childNodes(), style)
-        return if (url == null) {
-            listOf(InlineNode.Text(text, style))
-        } else {
-            listOf(InlineNode.Link(text = text, url = url, style = style))
+        if (text.isBlank()) {
+            for (child in element.childNodes()) parseInlineNode(child, style, result)
+            return
         }
+        result +=
+            if (url == null) {
+                InlineNode.Text(text, style)
+            } else {
+                InlineNode.Link(text = text, url = url, style = style)
+            }
     }
 
     private fun isSticker(element: Element): Boolean =
@@ -439,7 +555,13 @@ object RichContentParser {
         return result
     }
 
-    private val FLOOR_LABEL = Regex("""^#\d+$""")
+    private fun isFloorLabel(text: String): Boolean {
+        if (text.length < 2 || text[0] != '#') return false
+        for (i in 1 until text.length) {
+            if (text[i] !in '0'..'9') return false
+        }
+        return true
+    }
 
     /**
      * Folds NodeSeek's two-anchor quote reference (`<a>@name</a> <a>#3</a>`) into one node.
@@ -461,11 +583,12 @@ object RichContentParser {
                 if ((inlines.getOrNull(next) as? InlineNode.Text)?.text?.isBlank() == true) next++
 
                 val floor = inlines.getOrNull(next) as? InlineNode.Link
-                if (floor != null && FLOOR_LABEL.matches(floor.text.trim())) {
+                val floorText = floor?.text?.trim()
+                if (floor != null && floorText != null && isFloorLabel(floorText)) {
                     result +=
                         InlineNode.QuoteRef(
                             name = mention.text.removePrefix("@"),
-                            floor = floor.text.trim(),
+                            floor = floorText,
                             url = floor.url,
                         )
                     index = next + 1
@@ -484,6 +607,8 @@ object RichContentParser {
         var end = inlines.size
         while (start < end && isBlank(inlines[start])) start++
         while (end > start && isBlank(inlines[end - 1])) end--
+        if (start == 0 && end == inlines.size) return inlines
+        if (start >= end) return emptyList()
         return inlines.subList(start, end).toList()
     }
 

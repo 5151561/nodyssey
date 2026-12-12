@@ -9,34 +9,108 @@ import io.github.nodyssey.model.PostDetail
 object PostDetailParser {
 
     fun parse(html: String, postId: Long, page: Int): PostDetail {
-        val document = SiteHtml.parse(html)
-
-        val title = document.selectFirst(Selectors.DETAIL_TITLE)?.text()?.trim()
-            ?: document.selectFirst(Selectors.DETAIL_TITLE_FALLBACK)?.text()?.trim()
-            ?: ""
-
         // The counts, this account's own marks and the block flags come from the page's `__config__`
-        // blob, keyed by the same `data-comment-id` the markup carries. Read once for the page, not
-        // once per floor.
-        val config = PostConfigParser.parse(document)
+        // blob, keyed by the same `data-comment-id` the markup carries. Read directly from the raw
+        // HTML before parsing the sliced main body so `<script id="temp-script">` outside
+        // `#nsk-body-left` is still captured without paying for full-document DOM construction.
+        val config = PostConfigParser.parse(html)
+        val document = SiteHtml.parseMainBody(html)
+
+        var titleLink: Element? = null
+        var titleFallback: Element? = null
+        var bodyItem: Element? = null
+        val commentItems = ArrayList<Element>(NodeSeekSite.COMMENTS_PER_PAGE)
+        var pager: Element? = null
+        var hasAwardCorner = false
+
+        fun walkTitle(el: Element) {
+            when (el.tagName()) {
+                "a" -> if (titleLink == null && el.hasClass("post-title-link")) titleLink = el
+                "h1" -> if (titleFallback == null) titleFallback = el
+            }
+            for (child in el.children()) {
+                walkTitle(child)
+            }
+        }
+
+        fun walkDocument(el: Element, inPostWrapper: Boolean) {
+            val tag = el.tagName()
+            when (tag) {
+                "article" -> if (el.hasClass("post-content")) return
+
+                "div" -> {
+                    if (el.hasClass("signature")) return
+                    if (titleLink == null && el.hasClass("post-title")) {
+                        walkTitle(el)
+                    }
+                    if (inPostWrapper && !hasAwardCorner && el.hasClass("award-corner")) {
+                        hasAwardCorner = true
+                    }
+                    if (bodyItem == null && el.hasClass("nsk-post")) {
+                        for (child in el.children()) {
+                            if (child.tagName() == "div" && child.hasClass("content-item")) {
+                                bodyItem = child
+                                break
+                            }
+                        }
+                    }
+                    if (pager == null && el.hasClass("nsk-pager")) {
+                        pager = el
+                    }
+                    val nowInWrapper = inPostWrapper || el.hasClass("nsk-post-wrapper")
+                    for (child in el.children()) {
+                        walkDocument(child, nowInWrapper)
+                    }
+                    return
+                }
+
+                "ul" -> if (el.hasClass("comments")) {
+                    for (child in el.children()) {
+                        if (child.tagName() == "li" && child.hasClass("content-item")) {
+                            commentItems.add(child)
+                        }
+                    }
+                    return
+                }
+            }
+            for (child in el.children()) {
+                walkDocument(child, inPostWrapper)
+            }
+        }
+
+        walkDocument(document, inPostWrapper = false)
+
+        val title = titleLink?.text()?.trim()
+            ?: titleFallback?.text()?.trim()
+            ?: ""
 
         // Null rather than a blank placeholder: page 2 onwards has no opening post, and the cache
         // must not mistake "not on this page" for "the author wrote nothing".
-        val body = document.selectFirst(Selectors.DETAIL_BODY_ITEM)
-            ?.let { parseContent(it, isBody = true, config = config) }
-        val comments = document.select(Selectors.DETAIL_COMMENTS)
-            .map { parseContent(it, isBody = false, config = config) }
+        val body = bodyItem?.let { parseContent(it, isBody = true, config = config) }
+        val comments = commentItems.map { parseContent(it, isBody = false, config = config) }
 
-        val pager = document.selectFirst(Selectors.DETAIL_PAGER)
-        // The href, not the text: the last-page shortcut on a long thread renders as "..37", which
-        // `toIntOrNull` rejected — the total then crept up page by page as the user scrolled.
-        val totalPages = pager?.select(Selectors.DETAIL_PAGER_POSITIONS)
-            ?.mapNotNull { pos ->
-                NodeSeekSite.parsePostRoute(pos.attr("href"))?.page
-                    ?: pos.text().filter(Char::isDigit).toIntOrNull()
+        var totalPages = 1
+        var hasNextPage = false
+        pager?.let { pagerEl ->
+            // The href, not the text: the last-page shortcut on a long thread renders as "..37", which
+            // `toIntOrNull` rejected — the total then crept up page by page as the user scrolled.
+            fun walkPager(el: Element) {
+                val tag = el.tagName()
+                if ((tag == "a" || tag == "span") && el.hasClass("pager-pos")) {
+                    val p =
+                        NodeSeekSite.parsePostRoute(el.attr("href"))?.page
+                            ?: digitsToIntOrNull(el.text())
+                    if (p != null && p > totalPages) totalPages = p
+                }
+                if (!hasNextPage && tag == "a" && el.hasClass("pager-next") && el.hasAttr("href")) {
+                    hasNextPage = true
+                }
+                for (child in el.children()) {
+                    walkPager(child)
+                }
             }
-            ?.maxOrNull()
-            ?: 1
+            walkPager(pagerEl)
+        }
 
         return PostDetail(
             postId = postId,
@@ -45,16 +119,12 @@ object PostDetailParser {
             comments = comments,
             page = page,
             totalPages = maxOf(totalPages, page),
-            hasNextPage = pager?.selectFirst(Selectors.DETAIL_PAGER_NEXT) != null,
+            hasNextPage = hasNextPage,
             collected = config.collected,
             collectionCount = config.collectionCount,
             // Only a page that carried the opening post can answer this: the corner is drawn over
             // the wrapper the body lives in, and a later page renders that wrapper without it.
-            isAwarded = if (body != null) {
-                document.selectFirst(Selectors.DETAIL_AWARD_CORNER) != null
-            } else {
-                null
-            },
+            isAwarded = if (body != null) hasAwardCorner else null,
         )
     }
 
@@ -74,38 +144,125 @@ object PostDetailParser {
         config: PostConfig,
     ): PostContent {
         val commentId = element.attr("data-comment-id").toLongOrNull()
-        val authorLink = element.selectFirst(Selectors.CONTENT_AUTHOR)
-        val createdAt = element.selectFirst(Selectors.CONTENT_CREATED_AT)
-        val posterBadge = element.selectFirst(Selectors.CONTENT_POSTER_BADGE)
+
+        var avatarImg: Element? = null
+        var authorLink: Element? = null
+        var hasPosterBadge = false
+        val badges = LinkedHashSet<String>(4)
+        var createdAt: Element? = null
+        var contentInfo: Element? = null
+        var categoryLink: Element? = null
+        var floorLink: Element? = null
+        var hasHotBadge = false
+        var articleEl: Element? = null
+        var signatureEl: Element? = null
+
+        fun walkContent(
+            el: Element,
+            inAvatarWrapper: Boolean,
+            inAuthorInfo: Boolean,
+            inDateCreated: Boolean,
+            inCategory: Boolean,
+            inFloorWrapper: Boolean,
+        ) {
+            val tag = el.tagName()
+            when (tag) {
+                "article" -> if (el.hasClass("post-content")) {
+                    if (articleEl == null) articleEl = el
+                    // Never descend into the article body when scanning floor metadata.
+                    return
+                }
+
+                "div" -> {
+                    if (el.hasClass("signature")) {
+                        if (signatureEl == null) signatureEl = el
+                        // Never descend into the signature body when scanning floor metadata.
+                        return
+                    }
+                    if (contentInfo == null && el.hasClass("content-info")) {
+                        contentInfo = el
+                    }
+                }
+
+                "img" -> if (inAvatarWrapper && avatarImg == null) {
+                    avatarImg = el
+                    return
+                }
+
+                "a" -> {
+                    if (authorLink == null && el.hasClass("author-name")) authorLink = el
+                    if (inCategory && categoryLink == null) categoryLink = el
+                    if (floorLink == null && el.hasClass("floor-link")) floorLink = el
+                }
+
+                "time" -> if (inDateCreated && createdAt == null) {
+                    createdAt = el
+                }
+            }
+
+            if (inAuthorInfo) {
+                if (!hasPosterBadge && el.hasClass("is-poster")) hasPosterBadge = true
+                if (el.hasClass("nsk-badge") || el.hasClass("role-tag")) {
+                    val text = el.text().trim()
+                    if (text.isNotEmpty()) badges.add(text)
+                }
+            }
+            if (inFloorWrapper && !hasHotBadge && el.hasClass("hot-badge")) {
+                hasHotBadge = true
+            }
+
+            val nextAvatar = inAvatarWrapper || (tag == "div" && el.hasClass("avatar-wrapper"))
+            val nextAuthorInfo = inAuthorInfo || (tag == "div" && el.hasClass("author-info"))
+            val nextDateCreated = inDateCreated || (tag == "span" && el.hasClass("date-created"))
+            val nextCategory = inCategory || (tag == "span" && el.hasClass("content-category"))
+            val nextFloorWrapper = inFloorWrapper || (tag == "div" && el.hasClass("floor-link-wrapper"))
+
+            for (child in el.children()) {
+                walkContent(
+                    el = child,
+                    inAvatarWrapper = nextAvatar,
+                    inAuthorInfo = nextAuthorInfo,
+                    inDateCreated = nextDateCreated,
+                    inCategory = nextCategory,
+                    inFloorWrapper = nextFloorWrapper,
+                )
+            }
+        }
+
+        for (child in element.children()) {
+            walkContent(
+                el = child,
+                inAvatarWrapper = false,
+                inAuthorInfo = false,
+                inDateCreated = false,
+                inCategory = false,
+                inFloorWrapper = false,
+            )
+        }
+
         // The blob's own `time.editedDate*` first: it carries the moment, where the markup marker
         // carries only whatever the site chose to print next to it. The marker stays as the fallback
         // for a page whose blob we could not read.
         val edited = commentId?.let(config.editedTimes::get)
-            ?: element.selectFirst(Selectors.CONTENT_INFO)?.let(::findEditedMarker)
+            ?: contentInfo?.let(::findEditedMarker)
 
         return PostContent(
             commentId = commentId,
-            floor = element.selectFirst(Selectors.CONTENT_FLOOR)?.text()?.trim()?.ifBlank { null },
+            floor = floorLink?.text()?.trim()?.ifBlank { null },
             authorName = authorLink?.text()?.trim().orEmpty(),
             authorUid = NodeSeekSite.parseUid(authorLink?.attr("href")),
-            avatarUrl = NodeSeekSite.absoluteUrl(
-                element.selectFirst(Selectors.CONTENT_AVATAR)?.attr("src"),
-            ),
+            avatarUrl = NodeSeekSite.absoluteUrl(avatarImg?.attr("src")),
             // The opening post carries the 楼主 badge; comments only carry it when the OP replies.
-            isOriginalPoster = isBody || posterBadge != null,
-            badges = element.select(Selectors.CONTENT_BADGES)
-                .map { it.text().trim() }
-                .filter { it.isNotEmpty() }
-                .distinct(),
+            isOriginalPoster = isBody || hasPosterBadge,
+            badges = if (badges.isEmpty()) emptyList() else badges.toList(),
             createdAtText = createdAt?.text()?.trim()?.ifBlank { null },
             createdAtTitle = createdAt?.attr("title")?.ifBlank { null },
-            categoryTitle = element.selectFirst(Selectors.CONTENT_CATEGORY)?.text()?.trim()
-                ?.ifBlank { null },
-            nodes = RichContentParser.parse(element.selectFirst(Selectors.CONTENT_ARTICLE)),
+            categoryTitle = categoryLink?.text()?.trim()?.ifBlank { null },
+            nodes = RichContentParser.parse(articleEl),
             isEdited = edited != null,
             editedAtText = edited?.relative,
             editedAtTitle = edited?.absolute,
-            signatureNodes = RichContentParser.parse(element.selectFirst(Selectors.CONTENT_SIGNATURE)),
+            signatureNodes = RichContentParser.parse(signatureEl),
             reactions = commentId?.let(config.reactions::get),
             // Either source will do, and they answer for different pages: the blob covers a floor the
             // markup renders unmarked, the class covers a page whose blob we could not read.
@@ -120,7 +277,7 @@ object PostDetailParser {
             // never a hot reply.
             isHot =
             !isBody && (
-                element.selectFirst(Selectors.CONTENT_HOT_BADGE) != null ||
+                hasHotBadge ||
                     commentId in config.hotCommentIds
                 ),
         )
@@ -161,5 +318,19 @@ object PostDetailParser {
             relative = EDITED_MARKER.replaceFirst(marker, "").trim(*MARKER_SEPARATORS).ifBlank { null },
             absolute = null,
         )
+    }
+
+    private fun digitsToIntOrNull(text: String): Int? {
+        var value = 0L
+        var hasDigit = false
+        for (i in 0 until text.length) {
+            val ch = text[i]
+            if (ch in '0'..'9') {
+                hasDigit = true
+                value = value * 10L + (ch - '0')
+                if (value > Int.MAX_VALUE) return null
+            }
+        }
+        return if (hasDigit) value.toInt() else null
     }
 }

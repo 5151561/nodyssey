@@ -46,6 +46,18 @@ fun contentPreview(
 ): List<PreviewPart> {
     val source = raw?.trim().orEmpty()
     if (source.isEmpty()) return emptyList()
+    // Fast path for plain single-line prose: bypasses Markdown/Ksoup parsing and RichNode tree
+    // construction when no markup or Markdown syntax characters are present.
+    if (isPlainSingleLineProse(source)) {
+        val collapsed = collapseWhitespace(source)
+        val kept =
+            if (collapsed.length <= limit) {
+                collapsed
+            } else {
+                collapsed.take(limit.coerceAtLeast(0)) + ELLIPSIS
+            }
+        return if (kept.isEmpty()) emptyList() else listOf(PreviewPart.Text(kept))
+    }
     val nodes =
         if (source.looksLikeMarkup()) {
             parseMarkup(source)
@@ -55,6 +67,17 @@ fun contentPreview(
     val builder = PreviewBuilder(limit)
     builder.appendBlocks(nodes.withoutLeadingQuotes())
     return builder.build()
+}
+
+private fun isPlainSingleLineProse(source: String): Boolean {
+    if (source[0] in '0'..'9') return false
+    for (i in 0 until source.length) {
+        when (source[i]) {
+            '\n', '\r', '<', '>', '*', '_', '~', '`', '[', ']', '!', '#', '|', ':', '\\', '=', '-', '+' ->
+                return false
+        }
+    }
+    return true
 }
 
 /** How many characters of text a preview keeps; the row ellipsizes whatever still does not fit. */
@@ -71,7 +94,7 @@ private fun parseMarkup(html: String): List<RichNode> = RichContentParser.parse(
  * A closing tag is the giveaway: Markdown has no `</…>`, and the site's rendered comments are
  * wrapped in at least one element. A stray `<` in prose — `a < b` — matches neither.
  */
-private fun String.looksLikeMarkup(): Boolean = MARKUP.containsMatchIn(this)
+private fun String.looksLikeMarkup(): Boolean = '<' in this && MARKUP.containsMatchIn(this)
 
 private val MARKUP = Regex("</[a-zA-Z]|<(img|br|hr)\\b", RegexOption.IGNORE_CASE)
 
@@ -148,7 +171,7 @@ private class PreviewBuilder(
         if (full) return
         // Every kind of whitespace the body had becomes one space: the row is one line, and a
         // newline inside it would render as a gap the reader cannot account for.
-        val collapsed = value.replace(WHITESPACE, " ")
+        val collapsed = collapseWhitespace(value)
         if (collapsed.isEmpty()) return
         val last = parts.lastOrNull()
         // Nothing yet, or a space against a space: neither is worth a run of its own.
@@ -192,8 +215,47 @@ private class PreviewBuilder(
     private fun PreviewPart.endsWithSpace(): Boolean = this is PreviewPart.Text && text.endsWith(' ')
 }
 
+private fun collapseWhitespace(value: String): String {
+    val len = value.length
+    if (len == 0) return value
+    // Fast scan: return original string with zero allocation when no collapsing is needed.
+    var needsCollapse = false
+    var prevWasSpace = false
+    for (i in 0 until len) {
+        val ch = value[i]
+        if (ch == ' ') {
+            if (prevWasSpace) {
+                needsCollapse = true
+                break
+            }
+            prevWasSpace = true
+        } else if (ch.isWhitespace()) {
+            needsCollapse = true
+            break
+        } else {
+            prevWasSpace = false
+        }
+    }
+    if (!needsCollapse) return value
+
+    val out = StringBuilder(len)
+    var inSpace = false
+    for (i in 0 until len) {
+        val ch = value[i]
+        if (ch.isWhitespace()) {
+            if (!inSpace) {
+                out.append(' ')
+                inSpace = true
+            }
+        } else {
+            out.append(ch)
+            inSpace = false
+        }
+    }
+    return out.toString()
+}
+
 private fun String.pictureKind(): PreviewPlaceholder =
     if (NodeSeekSite.isStickerUrl(this)) PreviewPlaceholder.STICKER else PreviewPlaceholder.IMAGE
 
-private val WHITESPACE = Regex("\\s+")
 private const val ELLIPSIS = "…"

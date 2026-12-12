@@ -396,91 +396,112 @@ internal fun rewriteForAndroidSvg(svg: String, metrics: SvgTextMetrics): String?
     // Strip `@font-face { ... }` blocks inside `<style>` — AndroidSVG 1.4 ignores `@font-face`
     // anyway, and embedded WOFF2 base64 payloads can be hundreds of kilobytes containing their own
     // `font-family:` declarations that must not be rewritten as element rules.
-    out =
-        STYLE_BLOCK.replace(out) { style ->
-            style.groupValues[1] + AT_FONT_FACE.replace(style.groupValues[2], "") + style.groupValues[3]
-        }
+    if (out.contains("@font-face", ignoreCase = true) && out.contains("<style", ignoreCase = true)) {
+        out =
+            STYLE_BLOCK.replace(out) { style ->
+                style.groupValues[1] + AT_FONT_FACE.replace(style.groupValues[2], "") + style.groupValues[3]
+            }
+    }
 
     // AndroidSVG 1.4's `SVGParser.parseFont()` has an inverted condition bug (`if (!systemFonts.contains) return;`)
     // that silently drops EVERY CSS `font:` shorthand (`font: 15px "NQ Plex Mono", monospace`).
     // Expand `font:` shorthands into explicit `font-style`/`font-weight`/`font-size`/`font-family`
     // declarations before the rest of the rewrites read `font-size` and `font-family`.
-    out = expandFontShorthands(out)
+    if (out.contains("font", ignoreCase = true)) {
+        out = expandFontShorthands(out)
+    }
 
     // `ch` becomes `em` rather than `px` on purpose: em is the one font-relative unit AndroidSVG
     // resolves itself, so the rewrite stays correct whatever font-size the document's CSS turns out
     // to set, and it never has to guess one. Only inside tags — a `<tspan>` may legitimately contain
     // the text "5ch", and mangling what a report says is worse than not drawing it.
-    out =
-        TAG.replace(out) { tag ->
-            CH_LENGTH.replace(tag.value) { length ->
-                val value = length.groupValues[1].toFloatOrNull() ?: return@replace length.value
-                "${(value * metrics.chWidthEm).svgNumber()}em"
+    if (out.contains("ch")) {
+        out =
+            TAG.replace(out) { tag ->
+                val raw = tag.value
+                if (!raw.contains("ch")) {
+                    raw
+                } else {
+                    CH_LENGTH.replace(raw) { length ->
+                        val value = length.groupValues[1].toFloatOrNull() ?: return@replace length.value
+                        "${(value * metrics.chWidthEm).svgNumber()}em"
+                    }
+                }
             }
-        }
+    }
 
     // The root's own size is the one place the rewrite has to commit to pixels: AndroidSVG reports
     // `getDocumentWidth() == -1` for any font-relative root size, and an SVG with no intrinsic size
     // and no viewBox leaves Coil nothing to scale to. Width is also where the grid has to be made
     // honest — see the class comment — so it is the wider of what the document declares and what its
     // longest line will actually draw as. Everything inside stays relative and stays put.
-    ROOT_TAG.find(out)?.let { root ->
-        if (ROOT_SIZE.containsMatchIn(root.value)) {
-            val fontSize = resolveBaseFontSize(out)
-            val drawnWidth = widestDrawnLine(out, metrics, fontSize)
-            val absolute =
-                ROOT_SIZE.replace(root.value) { size ->
-                    val declared = size.groupValues[2].toFloatOrNull()?.times(fontSize) ?: return@replace size.value
-                    val px = if (size.groupValues[1] == "width") maxOf(declared, drawnWidth) else declared
-                    """${size.groupValues[1]}="${px.svgNumber()}px""""
-                }
-            out = out.replaceRange(root.range, absolute)
+    if (out.contains("em\"")) {
+        ROOT_TAG.find(out)?.let { root ->
+            if (ROOT_SIZE.containsMatchIn(root.value)) {
+                val fontSize = resolveBaseFontSize(out)
+                val drawnWidth = widestDrawnLine(out, metrics, fontSize)
+                val absolute =
+                    ROOT_SIZE.replace(root.value) { size ->
+                        val declared = size.groupValues[2].toFloatOrNull()?.times(fontSize) ?: return@replace size.value
+                        val px = if (size.groupValues[1] == "width") maxOf(declared, drawnWidth) else declared
+                        """${size.groupValues[1]}="${px.svgNumber()}px""""
+                    }
+                out = out.replaceRange(root.range, absolute)
+            }
         }
     }
 
     // Emulating `dominant-baseline: central|middle` with an explicit `dy`. A stylesheet rule shifts
     // every `<text>` lacking `dy=`; an inline attribute or inline style shifts only that `<text>`.
-    val dyEm = "${metrics.centralBaselineDyEm.svgNumber()}em"
-    val stylesheetHasCentralBaseline =
-        STYLE_BLOCK.findAll(out).any { CENTRAL_BASELINE_CSS.containsMatchIn(it.groupValues[2]) }
-    out =
-        if (stylesheetHasCentralBaseline) {
-            TEXT_WITHOUT_DY.replace(out) { """<text dy="$dyEm"""" }
-        } else {
-            TEXT_OPEN_TAG.replace(out) { tag ->
-                val raw = tag.value
-                val wantsCentral =
-                    CENTRAL_BASELINE_ATTR.containsMatchIn(raw) || CENTRAL_BASELINE_CSS.containsMatchIn(raw)
-                if (wantsCentral && !DY_ATTR.containsMatchIn(raw)) {
-                    raw.replaceFirst(TEXT_OPEN_PREFIX, """$1 dy="$dyEm"""")
-                } else {
-                    raw
+    if (out.contains("dominant-baseline", ignoreCase = true)) {
+        val dyEm = "${metrics.centralBaselineDyEm.svgNumber()}em"
+        val stylesheetHasCentralBaseline =
+            out.contains("<style", ignoreCase = true) &&
+                STYLE_BLOCK.findAll(out).any { CENTRAL_BASELINE_CSS.containsMatchIn(it.groupValues[2]) }
+        out =
+            if (stylesheetHasCentralBaseline) {
+                TEXT_WITHOUT_DY.replace(out) { """<text dy="$dyEm"""" }
+            } else {
+                TEXT_OPEN_TAG.replace(out) { tag ->
+                    val raw = tag.value
+                    if (!raw.contains("dominant-baseline", ignoreCase = true)) return@replace raw
+                    val wantsCentral =
+                        CENTRAL_BASELINE_ATTR.containsMatchIn(raw) || CENTRAL_BASELINE_CSS.containsMatchIn(raw)
+                    if (wantsCentral && !DY_ATTR.containsMatchIn(raw)) {
+                        raw.replaceFirst(TEXT_OPEN_PREFIX, """$1 dy="$dyEm"""")
+                    } else {
+                        raw
+                    }
                 }
             }
-        }
+    }
 
     // AndroidSVG ignores CSS `white-space: pre` / `pre-wrap` and collapses runs of spaces unless
     // `xml:space="preserve"` is present. Mirror stylesheet rules onto `<svg>` and inline styles onto
     // their own element so character-grid spacing matches the browser.
-    out = preservePreformattedWhitespace(out)
+    if (out.contains("white-space", ignoreCase = true)) {
+        out = preservePreformattedWhitespace(out)
+    }
+
+    val hasTextElement = HAS_TEXT_ELEMENT.containsMatchIn(out)
 
     // AndroidSVG falls back to `Typeface.SERIF` whenever `font-family` is unset on a styled `<text>`
     // (e.g. `<text font-weight="600">`) or when every named family in a stack fails to resolve.
     // Gated on text elements so pure-shape SVGs still take the untouched zero-allocation path.
-    if (HAS_TEXT_ELEMENT.containsMatchIn(out)) {
+    if (hasTextElement) {
         out = applySystemFontFallback(out)
     }
 
     // AndroidSVG 1.4 does not implement SVG `textLength` / `lengthAdjust`. When a `<text>` pins its
     // exact horizontal span (e.g. NodeQuality character-grid reports), emulate `spacingAndGlyphs`
     // with a horizontal scale anchored at `x` whenever the system font's measured advance differs.
-    if (TEXT_LENGTH_ATTR.containsMatchIn(out)) {
+    if (out.contains("textLength", ignoreCase = true) && TEXT_LENGTH_ATTR.containsMatchIn(out)) {
         out = applyTextLengthScaling(out, metrics)
     }
 
     // AndroidSVG 1.4 uses `XmlPullParser.nextToken()` without handling `ENTITY_REF`, silently
     // dropping every `&lt;`, `&amp;`, `&#43;`, etc. inside `<text>` / `<tspan>` content.
-    if ('&' in out && HAS_TEXT_ELEMENT.containsMatchIn(out)) {
+    if ('&' in out && hasTextElement) {
         out = resolveTextEntitiesForAndroidSvg(out)
     }
 
@@ -488,23 +509,36 @@ internal fun rewriteForAndroidSvg(svg: String, metrics: SvgTextMetrics): String?
 }
 
 private fun expandFontShorthands(svg: String): String {
-    var out =
-        STYLE_BLOCK.replace(svg) { style ->
-            style.groupValues[1] + expandCssFontShorthands(style.groupValues[2]) + style.groupValues[3]
-        }
-    out =
-        TAG.replace(out) { tag ->
-            var rewritten = tag.value
-            rewritten =
-                STYLE_ATTR_DQ.replace(rewritten) { m ->
-                    m.groupValues[1] + expandCssFontShorthands(m.groupValues[2]) + m.groupValues[3]
+    var out = svg
+    if (out.contains("<style", ignoreCase = true)) {
+        out =
+            STYLE_BLOCK.replace(out) { style ->
+                val css = style.groupValues[2]
+                if (!css.contains("font", ignoreCase = true)) {
+                    style.value
+                } else {
+                    style.groupValues[1] + expandCssFontShorthands(css) + style.groupValues[3]
                 }
-            rewritten =
-                STYLE_ATTR_SQ.replace(rewritten) { m ->
-                    m.groupValues[1] + expandCssFontShorthands(m.groupValues[2]) + m.groupValues[3]
+            }
+    }
+    if (out.contains("style", ignoreCase = true)) {
+        out =
+            TAG.replace(out) { tag ->
+                var rewritten = tag.value
+                if (!rewritten.contains("font", ignoreCase = true) || !rewritten.contains("style", ignoreCase = true)) {
+                    return@replace rewritten
                 }
-            rewritten
-        }
+                rewritten =
+                    STYLE_ATTR_DQ.replace(rewritten) { m ->
+                        m.groupValues[1] + expandCssFontShorthands(m.groupValues[2]) + m.groupValues[3]
+                    }
+                rewritten =
+                    STYLE_ATTR_SQ.replace(rewritten) { m ->
+                        m.groupValues[1] + expandCssFontShorthands(m.groupValues[2]) + m.groupValues[3]
+                    }
+                rewritten
+            }
+    }
     return out
 }
 
@@ -777,16 +811,26 @@ private fun applySystemFontFallback(svg: String): String {
         }
     }
 
+    if (!out.contains("font-family", ignoreCase = true)) return out
+
     // Append an inferred generic fallback to any `font-family` list inside `<style>` that has none.
-    out =
-        STYLE_BLOCK.replace(out) { style ->
-            style.groupValues[1] + rewriteCssFontFamilies(style.groupValues[2]) + style.groupValues[3]
-        }
+    if (out.contains("<style", ignoreCase = true)) {
+        out =
+            STYLE_BLOCK.replace(out) { style ->
+                val css = style.groupValues[2]
+                if (!css.contains("font-family", ignoreCase = true)) {
+                    style.value
+                } else {
+                    style.groupValues[1] + rewriteCssFontFamilies(css) + style.groupValues[3]
+                }
+            }
+    }
 
     // Same for `font-family="..."` and `style="... font-family: ..."` attributes on elements.
     out =
         TAG.replace(out) { tag ->
             var rewritten = tag.value
+            if (!rewritten.contains("font-family", ignoreCase = true)) return@replace rewritten
             rewritten =
                 ATTR_FONT_FAMILY_DQ.replace(rewritten) { m ->
                     m.groupValues[1] + ensureGenericFontFallback(m.groupValues[2]) + m.groupValues[3]
@@ -970,8 +1014,31 @@ private val NAMED_ENTITIES =
  * A length the SVG grammar accepts and a reader can still recognise: `Float.toString` would put
  * `0.90000004` in the file. `Locale.ROOT` because a decimal comma is not a number here.
  */
-private fun Float.svgNumber(): String =
-    "%.4f".format(Locale.ROOT, this).trimEnd('0').trimEnd('.')
+private fun Float.svgNumber(): String {
+    if (isFinite() && this > -1_000_000_000f && this < 1_000_000_000f) {
+        val scaled = kotlin.math.round(this.toDouble() * 10_000.0).toLong()
+        if (scaled == 0L) return "0"
+        val negative = scaled < 0L
+        val absScaled = if (negative) -scaled else scaled
+        val whole = absScaled / 10_000L
+        var frac = (absScaled % 10_000L).toInt()
+        if (frac == 0) return if (negative) "-$whole" else whole.toString()
+        var digits = 4
+        while (frac % 10 == 0) {
+            frac /= 10
+            digits--
+        }
+        return buildString(16) {
+            if (negative) append('-')
+            append(whole)
+            append('.')
+            val fracStr = frac.toString()
+            repeat(digits - fracStr.length) { append('0') }
+            append(fracStr)
+        }
+    }
+    return "%.4f".format(Locale.ROOT, this).trimEnd('0').trimEnd('.')
+}
 
 private val TAG = Regex("""<[a-zA-Z/][^>]*>""")
 private val TAG_NAME_PREFIX = Regex("""^(<[a-zA-Z][a-zA-Z0-9:_-]*)\b""")

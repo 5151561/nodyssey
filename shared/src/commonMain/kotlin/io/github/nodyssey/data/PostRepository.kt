@@ -9,7 +9,6 @@ import androidx.paging.PagingData
 import androidx.paging.map
 import io.github.nodyssey.core.NodeSeekSite
 import io.github.nodyssey.data.local.CacheSessionEntity
-import io.github.nodyssey.data.local.CachedThread
 import io.github.nodyssey.data.local.CommentEntity
 import io.github.nodyssey.data.local.FeedPostRow
 import io.github.nodyssey.data.local.NodeSeekDatabase
@@ -656,9 +655,16 @@ class OfflineFirstPostRepository(
         // scrolled onto newly posted pages) while `posts` still holds the count from before the
         // thread was opened: taking the highest floor rendered on screen advances the read baseline
         // so the next feed refresh does not flag those already-read replies as unread.
-        val cachedThread = database.postDetailDao().findThread(postId)
-        val cached = cachedThread?.detail
-        val highestSeenFloor = cachedThread?.highestSeenFloor()
+        val postDetailDao = database.postDetailDao()
+        val cached = postDetailDao.findDetail(postId)
+        val highestSeenFloor =
+            if (cached != null) {
+                postDetailDao.findRawCommentContents(postId)
+                    .mapNotNull(::extractFloorNumberFromJson)
+                    .maxOrNull()
+            } else {
+                null
+            }
         val seenComments = maxOf(listRow?.commentCount ?: 0, highestSeenFloor ?: 0)
         val totalComments =
             when {
@@ -670,8 +676,8 @@ class OfflineFirstPostRepository(
                 // Only record a thread's own highest floor as the history total once its last page
                 // is loaded, so a deep link onto page 1 of a multi-page thread does not claim the
                 // whole thread has only ten replies.
-                cachedThread != null &&
-                    cachedThread.detail.lastLoadedPage >= cachedThread.detail.totalPages &&
+                cached != null &&
+                    cached.lastLoadedPage >= cached.totalPages &&
                     highestSeenFloor != null -> highestSeenFloor
 
                 else -> null
@@ -881,8 +887,20 @@ class OfflineFirstPostRepository(
     }
 }
 
-private fun CachedThread.highestSeenFloor(): Int? =
-    comments.mapNotNull { NodeSeekSite.parseFloorNumber(it.content.floor) }.maxOrNull()
+private fun extractFloorNumberFromJson(rawJson: String): Int? {
+    // `floor` is serialized as the second top-level field of `PostContent` right after `commentId`.
+    // Reading it directly avoids JSON-deserializing every comment's `RichNode` tree on thread read.
+    val keyIdx = rawJson.indexOf("\"floor\":")
+    if (keyIdx < 0) return null
+    var i = keyIdx + 8 // "\"floor\":".length
+    val len = rawJson.length
+    while (i < len && rawJson[i].isWhitespace()) i++
+    if (i >= len || rawJson[i] != '"') return null
+    val valueStart = i + 1
+    val valueEnd = rawJson.indexOf('"', valueStart)
+    if (valueEnd < 0) return null
+    return NodeSeekSite.parseFloorNumber(rawJson.substring(valueStart, valueEnd))
+}
 
 private fun ReadHistoryRow.toHistoryEntry(): ReadHistoryEntry =
     ReadHistoryEntry(

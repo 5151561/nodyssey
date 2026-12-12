@@ -357,8 +357,10 @@ object QualityReportParser {
         }
     }
 
+    private val SIGNED_BADGE_TOKEN = Regex("""[+-][^+-]+""")
+
     private fun signedBadges(value: String): List<QualityReport.Badge> =
-        Regex("""[+-][^+-]+""").findAll(value).map { match ->
+        SIGNED_BADGE_TOKEN.findAll(value).map { match ->
             QualityReport.Badge(
                 text = match.value.drop(1).trim(),
                 tone = if (match.value.first() == '+') QualityReport.Tone.Good else QualityReport.Tone.Bad,
@@ -377,54 +379,98 @@ object QualityReportParser {
      * what the colour means. Reading those as verdicts would paint a page of ordinary numbers red.
      */
     private class Colours(private val text: String, private val spans: List<AnsiSpan>) {
+        private val hasAnyBg: Boolean = spans.any { it.bg != null }
+
+        // `AnsiDecoder` emits non-overlapping spans ordered by `start`; verify once so callers
+        // passing synthetic spans in arbitrary order still fall back safely.
+        private val isSortedNonOverlapping: Boolean = run {
+            var prevEnd = 0
+            for (i in spans.indices) {
+                val s = spans[i]
+                if (s.start < prevEnd) return@run false
+                prevEnd = s.end
+            }
+            true
+        }
+
+        /** First span index with `span.end > from` when [isSortedNonOverlapping] holds. */
+        private fun firstSpanAfter(from: Int): Int {
+            var lo = 0
+            var hi = spans.size
+            while (lo < hi) {
+                val mid = (lo + hi) ushr 1
+                if (spans[mid].end <= from) lo = mid + 1 else hi = mid
+            }
+            return lo
+        }
 
         /**
          * What the escape sequences over `[from, until)` were saying about that text.
-         *
-         * Three shapes, in the order they override each other:
-         *
-         * 1. A **bold** colour. This is how every script writes a verdict it means — `低风险`,
-         *    the 是/否 of the risk table — and nothing draws bars in bold.
-         * 2. A **fill under contrasting ink**: ` 机房 ` in white on red is a chip, and the ink is
-         *    what separates it from a bar, which colours the ground and leaves the text as it was.
-         *    A range carrying several fills at once is 风险等级's legend, not a verdict.
-         * 3. A plain red or yellow run that is **exactly this text, on a row that draws no bars**.
-         *    `本地25端口出站：阻断` is written no louder than that. Both halves of the condition are
-         *    needed: a bar chart's own labels are drawn in the bar's colour, and some of them do land
-         *    on exactly one cell — but a row that fills anything is drawing, so nothing plain on it
-         *    is a verdict.
-         *
-         * Plain green never counts: it is the ink the scripts write ordinary values in, and taking
-         * it as good news would turn most of the card green and leave the findings no louder than
-         * the timezone.
-         *
-         * @param filled the range is known to be a chip, so its fill counts whatever the ink. Only
-         *   the `✔`/`✘` rows pass this: they are chips by construction, and xykt colours the ground
-         *   under those while leaving the glyph its own colour.
          */
         fun toneAt(from: Int, until: Int, filled: Boolean = false): QualityReport.Tone {
-            if (from >= until) return QualityReport.Tone.Neutral
-            val covering = spans.filter { it.start < until && it.end > from }
+            if (from >= until || spans.isEmpty()) return QualityReport.Tone.Neutral
+            val startIdx: Int
+            val endIdx: Int
+            if (isSortedNonOverlapping) {
+                startIdx = firstSpanAfter(from)
+                if (startIdx >= spans.size || spans[startIdx].start >= until) return QualityReport.Tone.Neutral
+                var e = startIdx + 1
+                while (e < spans.size && spans[e].start < until) e++
+                endIdx = e
+            } else {
+                startIdx = 0
+                endIdx = spans.size
+            }
 
-            covering.firstNotNullOfOrNull { span -> if (span.bold) toneOf(span.fg) else null }
-                ?.let { return it }
-
-            val fills = covering.filter { filled || it.fg.isChipInk() }.mapNotNull { toneOf(it.bg) }.distinct()
-            if (fills.size == 1) return fills.single()
-            if (fills.isNotEmpty()) return QualityReport.Tone.Neutral
+            var singleFill: QualityReport.Tone? = null
+            var multipleFills = false
+            for (i in startIdx until endIdx) {
+                val span = spans[i]
+                if (!isSortedNonOverlapping && (span.start >= until || span.end <= from)) continue
+                if (span.bold) {
+                    toneOf(span.fg)?.let { return it }
+                }
+                if (!multipleFills && (filled || span.fg.isChipInk())) {
+                    val fill = toneOf(span.bg)
+                    if (fill != null) {
+                        if (singleFill == null) {
+                            singleFill = fill
+                        } else if (singleFill != fill) {
+                            multipleFills = true
+                        }
+                    }
+                }
+            }
+            if (multipleFills) return QualityReport.Tone.Neutral
+            if (singleFill != null) return singleFill
 
             if (drawsBars(from, until)) return QualityReport.Tone.Neutral
-            return covering.firstNotNullOfOrNull { span ->
-                toneOf(span.fg)
-                    ?.takeIf { it != QualityReport.Tone.Good }
-                    ?.takeIf { inkOf(span.start, span.end) == inkOf(from, until) }
-            } ?: QualityReport.Tone.Neutral
+            var targetInk: String? = null
+            for (i in startIdx until endIdx) {
+                val span = spans[i]
+                if (!isSortedNonOverlapping && (span.start >= until || span.end <= from)) continue
+                val tone = toneOf(span.fg)
+                if (tone != null && tone != QualityReport.Tone.Good) {
+                    val wanted = targetInk ?: inkOf(from, until).also { targetInk = it }
+                    if (inkOf(span.start, span.end) == wanted) return tone
+                }
+            }
+            return QualityReport.Tone.Neutral
         }
 
         /** Whether the row this range sits on fills anything, which makes it a drawing. */
         private fun drawsBars(from: Int, until: Int): Boolean {
-            val start = text.lastIndexOf('\n', (from - 1).coerceAtLeast(0)) + 1
-            val end = text.indexOf('\n', until).takeIf { it >= 0 } ?: text.length
+            if (!hasAnyBg) return false
+            val start = if (from > 0) text.lastIndexOf('\n', from - 1) + 1 else 0
+            val end = text.indexOf('\n', until).let { if (it >= 0) it else text.length }
+            if (isSortedNonOverlapping) {
+                var i = firstSpanAfter(start)
+                while (i < spans.size && spans[i].start < end) {
+                    if (spans[i].bg != null) return true
+                    i++
+                }
+                return false
+            }
             return spans.any { it.bg != null && it.start < end && it.end > start }
         }
 
@@ -502,11 +548,19 @@ object QualityReportParser {
      */
     private fun tableAt(rows: List<RawRow>, index: Int, colours: Colours): Table? {
         var end = index + 1
-        while (end < rows.size && dataCells(rows[end]).size >= MIN_TABLE_CELLS && !isBadgeRow(rows[end])) end++
-        if (end - (index + 1) < MIN_TABLE_ROWS) return null
+        val bodyCells = mutableListOf<List<Cell>>()
+        var widest = 0
+        while (end < rows.size) {
+            val candidate = rows[end]
+            if (isBadgeRow(candidate)) break
+            val cells = dataCells(candidate)
+            if (cells.size < MIN_TABLE_CELLS) break
+            bodyCells += cells
+            if (cells.size > widest) widest = cells.size
+            end++
+        }
+        if (bodyCells.size < MIN_TABLE_ROWS) return null
 
-        val body = rows.subList(index + 1, end)
-        val widest = body.maxOf { dataCells(it).size }
         val columns = headerCells(rows[index], widest)
         if (columns.size < MIN_TABLE_CELLS) return null
 
@@ -515,8 +569,9 @@ object QualityReportParser {
             QualityReport.Block.Table(
                 columns = columns.map { tightenCjk(it.text) },
                 rows =
-                body.map { row ->
-                    QualityReport.Row(row.label, align(dataCells(row), columns, rows[index], colours))
+                List(bodyCells.size) { i ->
+                    val row = rows[index + 1 + i]
+                    QualityReport.Row(row.label, align(bodyCells[i], columns, colours))
                 },
             ),
             next = end,
@@ -555,29 +610,31 @@ object QualityReportParser {
     private fun align(
         cells: List<Cell>,
         columns: List<Cell>,
-        header: RawRow,
         colours: Colours,
     ): List<QualityReport.Value> {
         if (cells.size == columns.size) return cells.map { it.value(colours) }
 
         val result = MutableList(columns.size) { QualityReport.Value("") }
-        cells.forEach { cell ->
-            val column = columns.indices.maxByOrNull { overlap(cell, columns[it], header) } ?: return@forEach
-            if (overlap(cell, columns[column], header) > 0 && result[column].text.isEmpty()) {
-                result[column] = cell.value(colours)
+        for (cell in cells) {
+            var bestCol = -1
+            var bestOverlap = 0
+            for (c in columns.indices) {
+                val ov = overlap(cell, columns[c])
+                if (ov > bestOverlap) {
+                    bestOverlap = ov
+                    bestCol = c
+                }
+            }
+            if (bestCol >= 0 && result[bestCol].text.isEmpty()) {
+                result[bestCol] = cell.value(colours)
             }
         }
         return result
     }
 
     /** Cells and columns only line up in terminal cells, never in characters — CJK is two wide. */
-    private fun overlap(cell: Cell, column: Cell, header: RawRow): Int {
-        val cellFrom = cell.columnFrom
-        val cellUntil = cell.columnUntil
-        val columnFrom = TerminalColumns.columnAt(header.line, column.from)
-        val columnUntil = TerminalColumns.columnAt(header.line, column.until)
-        return (minOf(cellUntil, columnUntil) - maxOf(cellFrom, columnFrom)).coerceAtLeast(0)
-    }
+    private fun overlap(cell: Cell, column: Cell): Int =
+        (minOf(cell.columnUntil, column.columnUntil) - maxOf(cell.columnFrom, column.columnFrom)).coerceAtLeast(0)
 
     // --- Cells --------------------------------------------------------------
 
@@ -605,28 +662,36 @@ object QualityReportParser {
      */
     private fun cellsOf(line: String, from: Int, lineOffset: Int): List<Cell> {
         val cells = mutableListOf<Cell>()
+        val len = line.length
         var index = from
-        while (index < line.length) {
-            while (index < line.length && line[index] == ' ') index++
-            if (index >= line.length) break
+        var colIndex = 0
+        var col = 0
+        while (index < len) {
+            while (index < len && line[index] == ' ') index++
+            if (index >= len) break
 
             var scan = index
             var lastInk = index
-            while (scan < line.length) {
+            while (scan < len) {
                 if (line[scan] == ' ') {
-                    if (scan + 1 >= line.length || line[scan + 1] == ' ') break
+                    if (scan + 1 >= len || line[scan + 1] == ' ') break
                 } else {
                     lastInk = scan
                 }
                 scan++
             }
             val until = lastInk + 1
+            col = TerminalColumns.advanceColumn(line, colIndex, index, col)
+            val colFrom = col
+            col = TerminalColumns.advanceColumn(line, index, until, col)
+            val colUntil = col
+            colIndex = until
             cells += Cell(
                 text = line.substring(index, until),
                 from = index,
                 until = until,
-                columnFrom = TerminalColumns.columnAt(line, index),
-                columnUntil = TerminalColumns.columnAt(line, until),
+                columnFrom = colFrom,
+                columnUntil = colUntil,
                 lineOffset = lineOffset,
             )
             index = scan
@@ -636,20 +701,29 @@ object QualityReportParser {
 
     /** yabs' own cells, cut at the pipes it draws its columns with. */
     private fun pipeCells(row: RawRow): List<Cell> {
+        val line = row.line
+        val len = line.length
         val cells = mutableListOf<Cell>()
         var start = 0
-        while (start <= row.line.length) {
-            val pipe = row.line.indexOf(PIPE, start).takeIf { it >= 0 } ?: row.line.length
+        var colIndex = 0
+        var col = 0
+        while (start <= len) {
+            val pipe = line.indexOf(PIPE, start).let { if (it >= 0) it else len }
             var from = start
             var until = pipe
-            while (from < until && row.line[from].isWhitespace()) from++
-            while (until > from && row.line[until - 1].isWhitespace()) until--
+            while (from < until && line[from].isWhitespace()) from++
+            while (until > from && line[until - 1].isWhitespace()) until--
+            col = TerminalColumns.advanceColumn(line, colIndex, from, col)
+            val colFrom = col
+            col = TerminalColumns.advanceColumn(line, from, until, col)
+            val colUntil = col
+            colIndex = until
             cells += Cell(
-                text = row.line.substring(from, until),
+                text = line.substring(from, until),
                 from = from,
                 until = until,
-                columnFrom = TerminalColumns.columnAt(row.line, from),
-                columnUntil = TerminalColumns.columnAt(row.line, until),
+                columnFrom = colFrom,
+                columnUntil = colUntil,
                 lineOffset = row.lineOffset,
             )
             start = pipe + 1
@@ -672,14 +746,33 @@ object QualityReportParser {
 
     // --- Text ---------------------------------------------------------------
 
-    private fun collapseSpaces(text: String): String =
-        text
-            .trim()
-            .replace(Regex("""\s{2,}"""), " ")
-            // The GB5 rows draw a bar and mark the result's place on it with a pipe. With the bar's
-            // colours and its backspace gone, a leading pipe is all that is left of the drawing.
-            .removePrefix("|")
-            .trim()
+    private fun collapseSpaces(text: String): String {
+        var start = 0
+        var end = text.length
+        while (start < end && text[start].isWhitespace()) start++
+        while (end > start && text[end - 1].isWhitespace()) end--
+        if (start >= end) return ""
+        if (text[start] == '|') {
+            start++
+            while (start < end && text[start].isWhitespace()) start++
+            if (start >= end) return ""
+        }
+        val sb = StringBuilder(end - start)
+        var inSpace = false
+        for (i in start until end) {
+            val c = text[i]
+            if (c.isWhitespace()) {
+                if (!inSpace) {
+                    sb.append(' ')
+                    inSpace = true
+                }
+            } else {
+                sb.append(c)
+                inSpace = false
+            }
+        }
+        return sb.toString()
+    }
 
     /**
      * Closes up the space the scripts letter-space CJK headings with — `总 分`, `内 存`.
@@ -687,8 +780,19 @@ object QualityReportParser {
      * Only between two wide glyphs, which is the idiom; `Netflix Youtube` keeps its space because
      * neither side of it is CJK.
      */
-    private fun tightenCjk(text: String): String =
-        Regex("""(?<=[一-鿿]) (?=[一-鿿])""").replace(text, "")
+    private fun tightenCjk(text: String): String {
+        if (text.indexOf(' ') < 0) return text
+        val len = text.length
+        val sb = StringBuilder(len)
+        for (i in 0 until len) {
+            val c = text[i]
+            if (c == ' ' && i > 0 && i + 1 < len && text[i - 1] in '\u4E00'..'\u9FFF' && text[i + 1] in '\u4E00'..'\u9FFF') {
+                continue
+            }
+            sb.append(c)
+        }
+        return sb.toString()
+    }
 
     private fun lineOffsets(lines: List<String>): List<Int> {
         var offset = 0
