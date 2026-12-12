@@ -106,7 +106,10 @@ jobs:
       - name: Take the release notes from CHANGELOG.md
         run: |
           version="${{ steps.version.outputs.version }}"
-          previous=$(git tag -l 'v*' --sort=-v:refname | grep -Fxv "${{ steps.version.outputs.tag }}" | head -1)
+          # Only tags reachable from this one belong to this release line. A fork can push its own
+          # `v*` tags into the same repository; picking the highest version number would put that
+          # tag in the compare link (and in the dev notes' baseline changelog).
+          previous=$(git tag -l 'v*' --merged "${{ steps.version.outputs.tag }}" --sort=-v:refname | grep -Fxv "${{ steps.version.outputs.tag }}" | head -1)
           if [ "${{ steps.version.outputs.is_dev }}" = "true" ]; then
             previous_changelog=()
             if [ -n "$previous" ] && git show "$previous:CHANGELOG.md" > "$RUNNER_TEMP/previous-changelog.md" 2>/dev/null; then
