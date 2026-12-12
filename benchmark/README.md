@@ -15,10 +15,10 @@
    ```
 3. 把 `benchmark/build/outputs/connected_android_test_additional_output/` 下拉回的 `*-baseline-prof.txt` 覆盖到 `app/src/main/baseline-prof.txt`，review diff 后提交。
 
-## 冷启动基准
+## 冷启动与滚动帧率基准（含 Perfetto Trace）
 
 ```bash
 ./gradlew :benchmark:connectedMinifiedAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=io.github.nodyssey.benchmark.StartupBenchmark
 ```
 
-同一台设备上跑两组：无 profile（纯 JIT）与带提交的 profile。**读两组的差值**，那是 profile 买到的东西；模拟器的绝对毫秒数不是手机的毫秒数，不作数。结果在模块 build 输出的 JSON 和 logcat 的 `Benchmark` 行里。
+同一台设备上跑冷启动（无 profile 纯 JIT vs 带提交的 profile，**读两组的差值**）以及带 profile 的首页与进帖滚动 `FrameTimingMetric`（输出 `frameDurationCpuMs` P50/P90/P95/P99 与 `*.perfetto-trace`）。模拟器的绝对毫秒数不是手机的毫秒数，不作数。结果在模块 build 输出的 JSON、Perfetto trace 和 logcat 的 `Benchmark` 行里。

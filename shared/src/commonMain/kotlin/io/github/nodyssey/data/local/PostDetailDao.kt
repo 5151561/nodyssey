@@ -1,11 +1,13 @@
 package io.github.nodyssey.data.local
 
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Embedded
 import androidx.room.Query
 import androidx.room.Relation
 import androidx.room.Transaction
 import androidx.room.Upsert
+import io.github.nodyssey.core.report.QualityReportCache
 import io.github.nodyssey.model.PostContent
 import io.github.nodyssey.model.PostReactions
 import io.github.nodyssey.model.ThreadSnapshot
@@ -23,7 +25,126 @@ data class CachedThread(
     val comments: List<CommentEntity>,
 )
 
+/**
+ * Raw-JSON projection of [PostDetailEntity] that bypasses Room's `PostContent` `@TypeConverter`
+ * so [ThreadSnapshotDecoder] can reuse already-decoded [PostContent] instances across Room
+ * invalidations (reactions, collection toggles, page appends).
+ */
+data class RawPostDetailRow(
+    val postId: Long,
+    val title: String,
+    val body: String?,
+    val totalPages: Int,
+    val firstLoadedPage: Int,
+    @ColumnInfo(name = "loadedPages") val lastLoadedPage: Int,
+    val collected: Boolean?,
+    val collectionCount: Int?,
+    val isAwarded: Boolean?,
+    val cachedAtMillis: Long,
+)
+
+/** Raw-JSON projection of [CommentEntity] for incremental decoding in [ThreadSnapshotDecoder]. */
+data class RawCommentRow(
+    val postId: Long,
+    val page: Int,
+    val position: Int,
+    val content: String,
+)
+
+data class RawCachedThread(
+    @Embedded val detail: RawPostDetailRow,
+    @Relation(parentColumn = "postId", entityColumn = "postId", entity = CommentEntity::class)
+    val comments: List<RawCommentRow>,
+)
+
 private val COMMENT_ORDER: Comparator<CommentEntity> = compareBy({ it.page }, { it.position })
+private val RAW_COMMENT_ORDER: Comparator<RawCommentRow> = compareBy({ it.page }, { it.position })
+
+/**
+ * Stateful decoder for a single `observeRawThread` stream.
+ *
+ * Room's `InvalidationTracker` fires at table granularity, so toggling a bookmark, reacting to one
+ * floor, or appending page 5 re-emits every cached row in the thread. Caching decoded [PostContent]
+ * instances by `(page, position)` and exact raw JSON equality avoids re-parsing unchanged floors,
+ * preserves object identity (`===`) so Compose skips unchanged rows cheaply, and pre-warms
+ * [QualityReportCache] on the background thread before [ThreadSnapshot] reaches the UI.
+ */
+internal class ThreadSnapshotDecoder(
+    private val decodeContent: (String) -> PostContent = { RichContentJson.format.decodeFromString(it) },
+    private val warmUpReports: (PostContent) -> Unit = QualityReportCache::warmUp,
+) {
+    private var cachedBodyRaw: String? = null
+    private var cachedBody: PostContent? = null
+    private var cachedComments = HashMap<Long, Pair<String, PostContent>>()
+
+    fun decode(raw: RawCachedThread?): ThreadSnapshot? {
+        if (raw == null) {
+            cachedBodyRaw = null
+            cachedBody = null
+            cachedComments.clear()
+            return null
+        }
+
+        val detail = raw.detail
+        val bodyRaw = detail.body
+        val body =
+            when {
+                bodyRaw == null -> {
+                    cachedBodyRaw = null
+                    cachedBody = null
+                    null
+                }
+
+                bodyRaw == cachedBodyRaw && cachedBody != null -> cachedBody
+
+                else -> {
+                    val decoded = decodeContent(bodyRaw)
+                    warmUpReports(decoded)
+                    cachedBodyRaw = bodyRaw
+                    cachedBody = decoded
+                    decoded
+                }
+            }
+
+        val ordered = raw.comments.sortedWith(RAW_COMMENT_ORDER)
+        val contentList = ArrayList<PostContent>(ordered.size)
+        val pageList = ArrayList<Int>(ordered.size)
+        val nextCache = HashMap<Long, Pair<String, PostContent>>(ordered.size)
+
+        for (i in ordered.indices) {
+            val comment = ordered[i]
+            val key = (comment.page.toLong() shl 32) or (comment.position.toLong() and 0xFFFFFFFFL)
+            val existing = cachedComments[key]
+            val content =
+                if (existing != null && existing.first == comment.content) {
+                    existing.second
+                } else {
+                    val decoded = decodeContent(comment.content)
+                    warmUpReports(decoded)
+                    decoded
+                }
+            nextCache[key] = comment.content to content
+            contentList.add(content)
+            pageList.add(comment.page)
+        }
+        cachedComments = nextCache
+
+        return ThreadSnapshot(
+            postId = detail.postId,
+            title = detail.title,
+            body = body,
+            comments = contentList,
+            commentPages = pageList,
+            firstLoadedPage = detail.firstLoadedPage,
+            lastLoadedPage = detail.lastLoadedPage,
+            totalPages = detail.totalPages,
+            cachedAtMillis = detail.cachedAtMillis,
+            collected = detail.collected,
+            collectionCount = detail.collectionCount,
+            isAwarded = detail.isAwarded,
+        )
+    }
+}
 
 fun CachedThread.toSnapshot(): ThreadSnapshot {
     val ordered = comments.sortedWith(COMMENT_ORDER)
@@ -55,6 +176,10 @@ interface PostDetailDao {
     @Transaction
     @Query("SELECT * FROM post_details WHERE postId = :postId")
     fun observeThread(postId: Long): Flow<CachedThread?>
+
+    @Transaction
+    @Query("SELECT * FROM post_details WHERE postId = :postId")
+    fun observeRawThread(postId: Long): Flow<RawCachedThread?>
 
     @Transaction
     @Query("SELECT * FROM post_details WHERE postId = :postId")

@@ -9,6 +9,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.TextStyle
 import io.github.nodyssey.core.NodeSeekSite
+import io.github.nodyssey.core.report.QualityReportCache
 import io.github.nodyssey.core.report.QualityReportParser
 import io.github.nodyssey.data.settings.ReportFormat
 import io.github.plaza.core.richtext.InlineNode
@@ -90,7 +91,7 @@ private val DefaultStardustContent: @Composable (RichNode.StardustReceive) -> Un
  */
 @Composable
 private fun CodeOrReport(node: RichNode.CodeBlock) {
-    val report = remember(node) { QualityReportParser.parse(node.code, node.spans) }
+    val report = remember(node) { QualityReportCache.getOrParse(node.code, node.spans) }
     if (report == null) {
         CodeBlockView(node)
         return

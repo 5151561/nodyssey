@@ -22,3 +22,8 @@ internal expect fun currentTimeMillis(): Long
  * common, not the concept.
  */
 internal expect fun ioDispatcher(): CoroutineDispatcher
+
+/** Minimal re-entrant-free mutual exclusion for small process-wide caches in `commonMain`. */
+internal expect class PlatformLock() {
+    fun <T> withLock(block: () -> T): T
+}

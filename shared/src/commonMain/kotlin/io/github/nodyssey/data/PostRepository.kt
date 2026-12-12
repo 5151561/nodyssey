@@ -15,7 +15,7 @@ import io.github.nodyssey.data.local.NodeSeekDatabase
 import io.github.nodyssey.data.local.ReadHistoryRow
 import io.github.nodyssey.data.local.ReadMarkEntity
 import io.github.nodyssey.data.local.ReadingPositionEntity
-import io.github.nodyssey.data.local.toSnapshot
+import io.github.nodyssey.data.local.ThreadSnapshotDecoder
 import io.github.nodyssey.data.local.toSummary
 import io.github.nodyssey.data.local.writeTransaction
 import io.github.nodyssey.data.settings.SettingsRepository
@@ -26,6 +26,7 @@ import io.github.nodyssey.model.PostSummary
 import io.github.nodyssey.model.ReactionAction
 import io.github.nodyssey.model.ThreadSnapshot
 import io.github.plaza.core.AppClock
+import io.github.plaza.core.ioDispatcher
 import io.github.plaza.core.net.SiteError
 import io.github.plaza.core.net.SiteException
 import io.github.plaza.core.runCatchingExceptCancellation
@@ -34,7 +35,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 
 /**
@@ -529,7 +532,13 @@ class OfflineFirstPostRepository(
         database.collectedPostMetaDao().clearAll()
     }
 
-    override fun thread(postId: Long): Flow<ThreadSnapshot?> = database.postDetailDao().observeThread(postId).map { it?.toSnapshot() }
+    override fun thread(postId: Long): Flow<ThreadSnapshot?> =
+        flow {
+            val decoder = ThreadSnapshotDecoder()
+            database.postDetailDao().observeRawThread(postId).collect { raw ->
+                emit(decoder.decode(raw))
+            }
+        }.flowOn(ioDispatcher())
 
     override suspend fun refreshThread(
         postId: Long,

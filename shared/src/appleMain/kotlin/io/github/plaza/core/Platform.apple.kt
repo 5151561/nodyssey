@@ -3,6 +3,7 @@ package io.github.plaza.core
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import platform.Foundation.NSDate
+import platform.Foundation.NSLock
 import platform.Foundation.timeIntervalSince1970
 
 // `NSDate` rather than `kotlin.system.getTimeMillis()`: the same wall clock the rest of an Apple
@@ -16,3 +17,16 @@ internal actual fun currentTimeMillis(): Long = (NSDate().timeIntervalSince1970 
 // the moment a blocking store arrives on these targets — SQLite through Room is the one to expect —
 // and the fix then is a pool of this module's own, not this line.
 internal actual fun ioDispatcher(): CoroutineDispatcher = Dispatchers.Default
+
+internal actual class PlatformLock {
+    private val lock = NSLock()
+
+    actual fun <T> withLock(block: () -> T): T {
+        lock.lock()
+        return try {
+            block()
+        } finally {
+            lock.unlock()
+        }
+    }
+}
