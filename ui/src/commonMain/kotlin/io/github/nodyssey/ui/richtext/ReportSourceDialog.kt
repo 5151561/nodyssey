@@ -48,8 +48,8 @@ import io.github.plaza.core.ansi.AnsiSpan
 import io.github.plaza.designsys.component.PlazaIcons
 import io.github.plaza.designsys.component.TerminalGround
 import io.github.plaza.designsys.component.TerminalInk
+import io.github.plaza.designsys.component.TerminalText
 import io.github.plaza.designsys.component.rememberClipboardCopy
-import io.github.plaza.designsys.component.rememberTerminalText
 import io.github.plaza.designsys.theme.Sizes
 import io.github.plaza.designsys.theme.Spacing
 import org.jetbrains.compose.resources.stringResource
@@ -129,12 +129,11 @@ fun ReportSourceDialog(
                     }
 
                     BoxWithFit(columns = columns, zoom = zoom, onZoom = { zoom = it }) { fontScale ->
-                        val scaledStyle = ReportTerminalStyle.scaledBy(fontScale)
-                        Text(
-                            text = rememberTerminalText(source, spans, style = scaledStyle),
-                            style = scaledStyle,
+                        TerminalText(
+                            text = source,
+                            spans = spans,
+                            style = ReportTerminalStyle.scaledBy(fontScale),
                             color = TerminalInk,
-                            softWrap = false,
                         )
                     }
                 }
@@ -217,12 +216,11 @@ fun ReportSourceBlock(
                     .horizontalScroll(rememberScrollState())
                     .padding(horizontal = Spacing.md, vertical = Spacing.xs),
             ) {
-                val scaledStyle = ReportTerminalStyle.scaledBy(fitted * zoom)
-                Text(
-                    text = rememberTerminalText(source, spans, style = scaledStyle),
-                    style = scaledStyle,
+                TerminalText(
+                    text = source,
+                    spans = spans,
+                    style = ReportTerminalStyle.scaledBy(fitted * zoom),
                     color = TerminalInk,
-                    softWrap = false,
                 )
             }
         }

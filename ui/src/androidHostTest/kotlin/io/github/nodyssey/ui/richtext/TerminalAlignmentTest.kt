@@ -1,11 +1,20 @@
 package io.github.nodyssey.ui.richtext
 
-import androidx.compose.material3.Text
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.plaza.core.ansi.AnsiDecoder
-import io.github.plaza.designsys.component.rememberTerminalText
+import io.github.plaza.designsys.component.TerminalGround
+import io.github.plaza.designsys.component.TerminalInk
+import io.github.plaza.designsys.component.TerminalText
 import io.github.plaza.designsys.theme.PlazaTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -48,10 +57,11 @@ class TerminalAlignmentTest {
         compose.setContent {
             PlazaTheme(darkTheme = true) {
                 val style = ReportTerminalStyle.copy(fontSize = 6.34.sp, lineHeight = 9.51.sp)
-                Text(
-                    text = rememberTerminalText(decoded.text, decoded.spans, style = style),
+                TerminalText(
+                    text = decoded.text,
+                    spans = decoded.spans,
                     style = style,
-                    softWrap = false,
+                    color = TerminalInk,
                     onTextLayout = { layoutResult = it },
                 )
             }
@@ -94,6 +104,60 @@ class TerminalAlignmentTest {
         val xChatGpt = xOf(7, "ChatGPT")
         val xLastUnlock = xOf(8, "解锁", last = true)
         assertAligned("ChatGPT + 1 cell vs last 解锁", xChatGpt + cellPx, xLastUnlock)
+    }
+
+    @Test
+    fun `padded coloured cjk chip renders as one seamless fill without internal hairline seams`() {
+        val decoded = AnsiDecoder.decode("  \u001B[42m 解锁 \u001B[0m  .")
+        compose.setContent {
+            PlazaTheme(darkTheme = true) {
+                Box(Modifier.background(TerminalGround).padding(16.dp)) {
+                    // Fractional zoomed font size where TextLine's split BackgroundColorSpan
+                    // hits non-integer run boundaries between leading space and CJK glyphs.
+                    val style = ReportTerminalStyle.copy(fontSize = 23.7.sp, lineHeight = 35.55.sp)
+                    TerminalText(
+                        text = decoded.text,
+                        spans = decoded.spans,
+                        style = style,
+                        color = TerminalInk,
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+        val bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
+        val expectedFill = 0xFF3E6B33.toInt()
+
+        // Find the top pure-background row inside the green chip (above the glyphs).
+        var chipY = -1
+        var chipLeft = -1
+        var chipRight = -1
+        for (y in 0 until bitmap.height) {
+            var left = -1
+            var right = -1
+            for (x in 0 until bitmap.width) {
+                if (bitmap.getPixel(x, y) == expectedFill) {
+                    if (left < 0) left = x
+                    right = x
+                }
+            }
+            if (left >= 0 && right - left >= 40) {
+                chipY = y + 2
+                chipLeft = left
+                chipRight = right
+                break
+            }
+        }
+        assertTrue("Expected green ANSI chip in rendered bitmap", chipY >= 0)
+        // Every pixel inside the chip's top margin must match the solid fill with zero seam pixels.
+        for (x in (chipLeft + 1) until chipRight) {
+            val pixel = bitmap.getPixel(x, chipY)
+            assertEquals(
+                "Seam detected at x=$x (chip=$chipLeft..$chipRight, y=$chipY)",
+                expectedFill,
+                pixel,
+            )
+        }
     }
 
     private fun assertAligned(label: String, expected: Float, actual: Float) {

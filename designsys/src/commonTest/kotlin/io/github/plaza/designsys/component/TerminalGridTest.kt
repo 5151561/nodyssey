@@ -1,9 +1,11 @@
 package io.github.plaza.designsys.component
 
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.style.TextGeometricTransform
 import androidx.compose.ui.unit.em
 import io.github.plaza.core.ansi.AnsiDecoder
+import io.github.plaza.core.ansi.AnsiSpan
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -102,5 +104,36 @@ class TerminalGridTest {
         assertEquals(lineStartStyle, byRange[line3Start until line3Start + 1])
         assertEquals(wideStyle, byRange[line3Start + 1 until line3Start + 4])
         assertEquals(0, result.paragraphStyles.size)
+    }
+
+    @Test
+    fun `coalesceBackgroundRuns merges adjacent same-colour spans and strips backgrounds when delegated`() {
+        val spans =
+            listOf(
+                AnsiSpan(start = 0, end = 4, fg = 7, bg = 2),
+                AnsiSpan(start = 4, end = 7, fg = 2, bg = 2),
+                AnsiSpan(start = 7, end = 10, fg = 7, bg = 1),
+                AnsiSpan(start = 10, end = 12, fg = 2, bg = null),
+            )
+        val runs = coalesceBackgroundRuns(spans)
+        assertEquals(2, runs.size)
+        assertEquals(0, runs[0].start)
+        assertEquals(7, runs[0].end)
+        assertEquals(7, runs[1].start)
+        assertEquals(10, runs[1].end)
+
+        // With includeBackgrounds = false, inverse-video white fill still flips ink to dark ChipInk
+        // while leaving SpanStyle.background unset so TextLine does not paint split run rects.
+        val inverse = AnsiDecoder.decode("\u001B[47m\u001B[30m CPU \u001B[0m.")
+        val annotated =
+            buildTerminalAnnotatedString(
+                text = inverse.text,
+                spans = inverse.spans,
+                adjustments = TerminalCellAdjustments(null, null, null),
+                includeBackgrounds = false,
+            )
+        val spanStyle = annotated.spanStyles.single().item
+        assertEquals(Color.Unspecified, spanStyle.background)
+        assertEquals(Color(0xFF1B1F27), spanStyle.color)
     }
 }

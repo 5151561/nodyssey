@@ -1,13 +1,23 @@
 package io.github.plaza.designsys.component
 
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -21,6 +31,7 @@ import androidx.compose.ui.unit.sp
 import io.github.plaza.core.TerminalColumns
 import io.github.plaza.core.ansi.AnsiSpan
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
  * The ground a terminal block is drawn on, in both themes.
@@ -39,6 +50,47 @@ val TerminalGround = Color(0xFF282C34)
  * in a light theme, which on this ground is unreadable.
  */
 val TerminalInk = Color(0xFFD7DAE0)
+
+/**
+ * Renders ANSI-coloured terminal output on [TerminalGround] with calibrated wide-glyph columns and
+ * seamless background chips.
+ *
+ * Drawing ANSI background fills as one pixel-snapped rect per coalesced background run behind
+ * [Text] avoids the 1px vertical seams Android's `BackgroundColorSpan` otherwise produces whenever
+ * a `letterSpacing` or foreground span splits a coloured chip at a fractional pixel boundary during
+ * zoom.
+ */
+@Composable
+fun TerminalText(
+    text: String,
+    spans: List<AnsiSpan>,
+    style: TextStyle,
+    modifier: Modifier = Modifier,
+    color: Color = TerminalInk,
+    softWrap: Boolean = false,
+    onTextLayout: ((TextLayoutResult) -> Unit)? = null,
+) {
+    val annotated = rememberTerminalText(text, spans, style = style, includeBackgrounds = false)
+    val backgrounds = remember(spans) { coalesceBackgroundRuns(spans) }
+    var layoutResult by remember(text) { mutableStateOf<TextLayoutResult?>(null) }
+
+    Text(
+        text = annotated,
+        style = style,
+        color = color,
+        softWrap = softWrap,
+        onTextLayout = { result ->
+            layoutResult = result
+            onTextLayout?.invoke(result)
+        },
+        modifier =
+        modifier.drawBehind {
+            val layout = layoutResult ?: return@drawBehind
+            if (backgrounds.isEmpty() || layout.layoutInput.text.length != text.length) return@drawBehind
+            drawTerminalBackgrounds(layout, text, backgrounds)
+        },
+    )
+}
 
 /**
  * Paints the colour runs an ANSI decoder recovered back onto the text and calibrates wide CJK /
@@ -61,10 +113,76 @@ fun rememberTerminalText(
     text: String,
     spans: List<AnsiSpan>,
     style: TextStyle = TextStyle(fontFamily = FontFamily.Monospace),
+    includeBackgrounds: Boolean = true,
 ): AnnotatedString {
     val adjustments = rememberTerminalCellAdjustments(style)
-    return remember(text, spans, adjustments) {
-        buildTerminalAnnotatedString(text, spans, adjustments)
+    return remember(text, spans, adjustments, includeBackgrounds) {
+        buildTerminalAnnotatedString(text, spans, adjustments, includeBackgrounds)
+    }
+}
+
+internal data class TerminalBackgroundRun(
+    val start: Int,
+    val end: Int,
+    val color: Color,
+)
+
+internal fun coalesceBackgroundRuns(spans: List<AnsiSpan>): List<TerminalBackgroundRun> {
+    if (spans.isEmpty()) return emptyList()
+    val runs = mutableListOf<TerminalBackgroundRun>()
+    for (span in spans) {
+        val fill = BACKGROUND.getOrElse(span.bg ?: -1) { Color.Unspecified }
+        if (!fill.isSpecified || span.start >= span.end) continue
+        val prev = runs.lastOrNull()
+        if (prev != null && prev.end == span.start && prev.color == fill) {
+            runs[runs.lastIndex] = prev.copy(end = span.end)
+        } else {
+            runs += TerminalBackgroundRun(start = span.start, end = span.end, color = fill)
+        }
+    }
+    return runs
+}
+
+private fun DrawScope.drawTerminalBackgrounds(
+    layout: TextLayoutResult,
+    text: String,
+    runs: List<TerminalBackgroundRun>,
+) {
+    val textLength = text.length
+    if (textLength == 0) return
+    for (run in runs) {
+        val start = run.start.coerceIn(0, textLength - 1)
+        val end = run.end.coerceIn(start, textLength)
+        if (start >= end) continue
+        val startLine = layout.getLineForOffset(start)
+        val endLine = layout.getLineForOffset((end - 1).coerceAtLeast(start))
+        for (line in startLine..endLine) {
+            val lineStart = layout.getLineStart(line)
+            val lineEnd = layout.getLineEnd(line, visibleEnd = false)
+            val segStart = maxOf(start, lineStart)
+            var segEnd = minOf(end, lineEnd)
+            if (segEnd > segStart && text[segEnd - 1] == '\n') segEnd--
+            if (segStart >= segEnd) continue
+
+            val rawLeft = layout.getHorizontalPosition(segStart, usePrimaryDirection = true)
+            val rawRight =
+                if (segEnd >= lineEnd || (segEnd < textLength && text[segEnd] == '\n')) {
+                    layout.getLineRight(line)
+                } else {
+                    layout.getHorizontalPosition(segEnd, usePrimaryDirection = true)
+                }
+            val left = rawLeft.roundToInt().toFloat()
+            val right = rawRight.roundToInt().toFloat()
+            val top = layout.getLineTop(line).roundToInt().toFloat()
+            val bottom = layout.getLineBottom(line).roundToInt().toFloat()
+            if (right > left && bottom > top) {
+                drawRect(
+                    color = run.color,
+                    topLeft = Offset(left, top),
+                    size = Size(right - left, bottom - top),
+                )
+            }
+        }
     }
 }
 
@@ -249,6 +367,7 @@ internal fun buildTerminalAnnotatedString(
     text: String,
     spans: List<AnsiSpan>,
     adjustments: TerminalCellAdjustments,
+    includeBackgrounds: Boolean = true,
 ): AnnotatedString {
     if (spans.isEmpty() && adjustments.isNoOp) return AnnotatedString(text)
     return buildAnnotatedString {
@@ -258,7 +377,7 @@ internal fun buildTerminalAnnotatedString(
             addStyle(
                 SpanStyle(
                     color = inkFor(span.fg, fill),
-                    background = fill,
+                    background = if (includeBackgrounds) fill else Color.Unspecified,
                     fontWeight = if (span.bold) FontWeight.Bold else null,
                     textDecoration = if (span.underline) TextDecoration.Underline else null,
                 ),
