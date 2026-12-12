@@ -483,6 +483,7 @@ class DefaultAppContainer(
             // interface only: the repository must not be able to start a download.
             offlineLibrary as? OfflineThreadReader,
             collectedPostMetaStore,
+            dispatchers = dispatchers,
         )
     }
 

@@ -372,6 +372,7 @@ class IosAppContainer(
             settingsRepository.settings.map { it.readHistoryLimit }.distinctUntilChanged(),
             offlineLibrary as? OfflineThreadReader,
             collectedPostMetaStore,
+            dispatchers = dispatchers,
         )
     }
 

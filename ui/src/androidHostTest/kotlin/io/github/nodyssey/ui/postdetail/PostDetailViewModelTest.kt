@@ -18,6 +18,7 @@ import io.github.nodyssey.data.local.toEntity
 import io.github.nodyssey.data.session.SessionState
 import io.github.nodyssey.model.ReactionAction
 import io.github.plaza.core.AppClock
+import io.github.plaza.core.AppDispatchers
 import io.github.plaza.core.net.SiteError
 import io.github.plaza.core.net.SiteException
 import kotlinx.coroutines.CompletableDeferred
@@ -54,7 +55,15 @@ class PostDetailViewModelTest {
     fun setUp() {
         Dispatchers.setMain(dispatcher)
         database = inMemoryDatabase(dispatcher)
-        repository = OfflineFirstPostRepository(database, remote, clock)
+        // thread() decodes cached rows on dispatchers.io; keeping it on the same scheduler as Room
+        // is what makes advanceUntilIdle() observe the emission rather than an empty screen.
+        repository =
+            OfflineFirstPostRepository(
+                database,
+                remote,
+                clock,
+                dispatchers = AppDispatchers(io = dispatcher, default = dispatcher),
+            )
     }
 
     @After

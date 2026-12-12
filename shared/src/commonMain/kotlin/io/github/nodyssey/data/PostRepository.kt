@@ -26,7 +26,7 @@ import io.github.nodyssey.model.PostSummary
 import io.github.nodyssey.model.ReactionAction
 import io.github.nodyssey.model.ThreadSnapshot
 import io.github.plaza.core.AppClock
-import io.github.plaza.core.ioDispatcher
+import io.github.plaza.core.AppDispatchers
 import io.github.plaza.core.net.SiteError
 import io.github.plaza.core.net.SiteException
 import io.github.plaza.core.runCatchingExceptCancellation
@@ -376,6 +376,12 @@ class OfflineFirstPostRepository(
      * simply remembers nothing rather than remembering something invented.
      */
     private val collectedMeta: CollectedPostMetaStore? = null,
+    /**
+     * Where [thread] decodes cached rows. Injected rather than read off the platform so a test can
+     * put Room's invalidations and the decoding on the same test scheduler: a real IO dispatcher
+     * emits from another thread, and `runTest` then observes a screen that has not updated yet.
+     */
+    private val dispatchers: AppDispatchers = AppDispatchers(),
 ) : PostRepository {
     override fun feed(
         categorySlug: String?,
@@ -538,7 +544,7 @@ class OfflineFirstPostRepository(
             database.postDetailDao().observeRawThread(postId).collect { raw ->
                 emit(decoder.decode(raw))
             }
-        }.flowOn(ioDispatcher())
+        }.flowOn(dispatchers.io)
 
     override suspend fun refreshThread(
         postId: Long,
