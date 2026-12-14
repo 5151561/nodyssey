@@ -2,6 +2,7 @@ package io.github.nodyssey.core.html
 
 import com.fleeksoft.ksoup.Ksoup
 import io.github.plaza.core.richtext.InlineNode
+import io.github.plaza.core.richtext.InlineStyle
 import io.github.plaza.core.richtext.RichNode
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -318,5 +319,62 @@ class RichContentParserTest {
         assertTrue(inlines.filterIsInstance<InlineNode.Text>().none { it.text.contains("nsapp") })
         // Lifted out of the emphasis and drawn as its own card, exactly as a nested vote marker is.
         assertEquals(1, nodes.filterIsInstance<RichNode.StardustReceive>().size)
+    }
+
+    @Test
+    fun `tight bullet and ordered list items retain their inline text after flushing loose inlines`() {
+        val nodes =
+            parse(
+                """
+                <ul>
+                    <li>第一项纯文本</li>
+                    <li><strong>加粗前缀</strong>说明内容</li>
+                    <li>父项<ul><li>嵌套子项</li></ul></li>
+                </ul>
+                <blockquote>
+                    <ol>
+                        <li>检查日志目录</li>
+                        <li>复现写放大</li>
+                    </ol>
+                </blockquote>
+                """.trimIndent(),
+            )
+
+        val bulletList = nodes[0] as RichNode.ListBlock
+        assertEquals(false, bulletList.ordered)
+        assertEquals(3, bulletList.items.size)
+        assertEquals(
+            listOf(InlineNode.Text("第一项纯文本")),
+            (bulletList.items[0].single() as RichNode.Paragraph).inlines,
+        )
+        assertEquals(
+            listOf(
+                InlineNode.Text("加粗前缀", InlineStyle(bold = true)),
+                InlineNode.Text("说明内容"),
+            ),
+            (bulletList.items[1].single() as RichNode.Paragraph).inlines,
+        )
+        assertEquals(
+            listOf(InlineNode.Text("父项")),
+            (bulletList.items[2][0] as RichNode.Paragraph).inlines,
+        )
+        val nested = bulletList.items[2][1] as RichNode.ListBlock
+        assertEquals(
+            listOf(InlineNode.Text("嵌套子项")),
+            (nested.items.single().single() as RichNode.Paragraph).inlines,
+        )
+
+        val quote = nodes[1] as RichNode.Quote
+        val orderedList = quote.children.single() as RichNode.ListBlock
+        assertEquals(true, orderedList.ordered)
+        assertEquals(2, orderedList.items.size)
+        assertEquals(
+            listOf(InlineNode.Text("检查日志目录")),
+            (orderedList.items[0].single() as RichNode.Paragraph).inlines,
+        )
+        assertEquals(
+            listOf(InlineNode.Text("复现写放大")),
+            (orderedList.items[1].single() as RichNode.Paragraph).inlines,
+        )
     }
 }

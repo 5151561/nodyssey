@@ -50,7 +50,11 @@ object RichContentParser {
         fun flushLoose() {
             if (looseInlines.isEmpty()) return
             val trimmed = finishInlines(looseInlines)
-            if (trimmed.isNotEmpty()) blocks += RichNode.Paragraph(trimmed)
+            // `finishInlines` returns its input by reference when nothing needed trimming or folding,
+            // so snapshot before clearing the reusable buffer.
+            if (trimmed.isNotEmpty()) {
+                blocks += RichNode.Paragraph(if (trimmed === looseInlines) trimmed.toList() else trimmed)
+            }
             looseInlines.clear()
         }
 
