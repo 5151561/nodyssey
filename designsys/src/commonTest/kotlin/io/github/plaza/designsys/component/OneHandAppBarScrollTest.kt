@@ -33,6 +33,17 @@ class OneHandAppBarScrollTest {
     }
 
     @Test
+    fun `restoring in a short window clamps the bar even when its first maximum is zero`() {
+        val state = OneHandAppBarState(150f, 0f)
+
+        state.maxHeightPx = 0f
+        assertEquals(0f, state.heightPx, 0f)
+
+        state.maxHeightPx = max
+        assertEquals(0f, state.heightPx, 0f)
+    }
+
+    @Test
     fun `scrolling up folds the blank away before the page moves`() {
         val state = state()
 

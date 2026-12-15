@@ -22,11 +22,13 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -145,7 +147,7 @@ fun OneHandTopAppBar(
     // one throughout, and the accessory gets the same threshold of its own — readable while it is
     // what the blank shows, gone from the tree once it has faded under the toolbar.
     val hasAccessory = blankAccessory != null
-    val blankIsOpen by remember { derivedStateOf { state.fraction >= SEMANTICS_HANDOVER } }
+    val blankIsOpen by remember(state) { derivedStateOf { state.fraction >= SEMANTICS_HANDOVER } }
     val expandedTitleIsLive = !hasAccessory && blankIsOpen
 
     Surface(
@@ -290,12 +292,19 @@ class OneHandAppBarState internal constructor(initialHeightPx: Float, initialCon
             height = value.coerceIn(0f, maxHeightPx)
         }
 
+    // A restored bar still needs clamping when its first measured maximum is zero.
+    private var measuredMaxHeight by mutableStateOf<Float?>(null)
+
     /** The full blank, measured by the composable. Zero on a window with no room to give away. */
-    var maxHeightPx: Float = 0f
+    var maxHeightPx: Float
+        get() = measuredMaxHeight ?: 0f
         internal set(value) {
-            field = value
-            // A rotation into a shorter window has to bring a bar that was open down with it.
-            if (!height.isNaN()) height = height.coerceIn(0f, value)
+            // Clamping after a resize must not subscribe composition to every drag frame.
+            Snapshot.withoutReadObservation {
+                if (measuredMaxHeight == value) return@withoutReadObservation
+                measuredMaxHeight = value
+                if (!height.isNaN()) height = height.coerceIn(0f, value)
+            }
         }
 
     /** 0 collapsed, 1 fully open. Drives the cross-fade. */
@@ -309,8 +318,7 @@ class OneHandAppBarState internal constructor(initialHeightPx: Float, initialCon
      * is only folding the blank away has not moved the page at all, and charging it here made the
      * toolbar flash its scrolled tint on the way down.
      */
-    val isContentOverlapped: Boolean
-        get() = contentOffset < -0.5f
+    val isContentOverlapped: Boolean by derivedStateOf { contentOffset < -0.5f }
 
     private var consumedByBar = 0f
 

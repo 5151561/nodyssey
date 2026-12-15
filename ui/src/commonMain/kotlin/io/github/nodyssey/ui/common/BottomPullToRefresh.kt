@@ -102,7 +102,7 @@ fun BottomPullToRefreshBox(
  * in `onPostScroll`, given back in `onPreScroll` as soon as the finger reverses, and spent or
  * dropped in `onPreFling`, which is where a release either crosses the threshold or does not.
  */
-private class BottomPullToRefreshConnection(
+internal class BottomPullToRefreshConnection(
     private val scope: CoroutineScope,
     private val state: PullToRefreshState,
 ) : NestedScrollConnection {
@@ -112,6 +112,12 @@ private class BottomPullToRefreshConnection(
     var onRefresh: () -> Unit = {}
 
     private var distancePulled = 0f
+    private var pendingSnaps = 0
+
+    // A reverse pre-scroll can zero the drag while an earlier snap is still in flight. The
+    // following post-scroll must then sync the indicator even if it has no delta of its own.
+    private val isIdle: Boolean
+        get() = distancePulled == 0f && pendingSnaps == 0 && !isRefreshing && !state.isAnimating && state.distanceFraction == 0f
 
     /** How far the indicator has come, as a fraction of the threshold. Never negative. */
     private val adjustedDistancePulled: Float
@@ -140,7 +146,16 @@ private class BottomPullToRefreshConnection(
 
             source == NestedScrollSource.UserInput -> {
                 val taken = consumeAvailableOffset(available)
-                scope.launch { if (!state.isAnimating) state.snapTo(verticalOffsetFraction()) }
+                if (!isIdle) {
+                    pendingSnaps++
+                    scope.launch {
+                        try {
+                            if (!state.isAnimating) state.snapTo(verticalOffsetFraction())
+                        } finally {
+                            pendingSnaps--
+                        }
+                    }
+                }
                 taken
             }
 
@@ -167,7 +182,7 @@ private class BottomPullToRefreshConnection(
     }
 
     private suspend fun onRelease(velocity: Float): Float {
-        if (isRefreshing) return 0f
+        if (isRefreshing || isIdle) return 0f
         if (adjustedDistancePulled > thresholdPx) onRefresh()
 
         val consumed =

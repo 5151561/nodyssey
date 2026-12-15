@@ -3,6 +3,7 @@ package io.github.nodyssey.ui.viewer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -197,6 +198,26 @@ class ImageViewerScreenTest {
         compose.waitForIdle()
 
         compose.onNodeWithText("2 / 2").assertIsDisplayed()
+    }
+
+    @Test
+    fun `vertical swipe pans after double tap and dismisses again after zoom reset`() {
+        var dismissed = false
+        setUpViewer(urls = listOf("https://img.example.invalid/a.png"), onClose = { dismissed = true })
+
+        fun doubleTapThenSwipe() {
+            compose.onRoot().performTouchInput { doubleClick() }
+            compose.waitForIdle()
+            compose.onRoot().performTouchInput {
+                swipeDown(startY = centerY - 200f, endY = centerY + 350f)
+            }
+            compose.waitForIdle()
+        }
+
+        doubleTapThenSwipe()
+        assertFalse("a zoomed image must not dismiss", dismissed)
+        doubleTapThenSwipe()
+        assertTrue("returning to 1x must re-enable dismiss", dismissed)
     }
 
     @Test

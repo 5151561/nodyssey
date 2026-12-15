@@ -34,6 +34,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -286,6 +287,8 @@ private fun ZoomableImage(
     var offset by remember(url) { mutableStateOf(Offset.Zero) }
     var dragY by remember(url) { mutableFloatStateOf(0f) }
     var multiTouch by remember(url) { mutableStateOf(false) }
+    // Only gesture ownership belongs in composition; the layer reads the transform each frame.
+    val panEnabled by remember(url) { derivedStateOf { scale > 1f || multiTouch } }
     var viewportSize by remember(url) { mutableStateOf(IntSize.Zero) }
     var retryToken by remember(url) { mutableIntStateOf(0) }
     // Opening the viewer is already a deliberate act, but a skipped image is skipped here too — the
@@ -393,9 +396,9 @@ private fun ZoomableImage(
                             }
                     },
                 )
-            }.transformable(state = transform, canPan = { scale > 1f || multiTouch })
-            .pointerInput(url, scale > 1f || multiTouch) {
-                if (scale > 1f || multiTouch) return@pointerInput
+            }.transformable(state = transform, canPan = { panEnabled })
+            .pointerInput(url, panEnabled) {
+                if (panEnabled) return@pointerInput
                 detectVerticalDragGestures(
                     onDragEnd = {
                         if (abs(dragY) > dismissDragThresholdPx) onDismiss() else dragY = 0f
@@ -436,12 +439,12 @@ private fun ZoomableImage(
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(horizontal = Spacing.sm)
-                            .graphicsLayer(
-                                scaleX = scale,
-                                scaleY = scale,
-                                translationX = offset.x,
-                                translationY = offset.y + dragY,
-                            ),
+                            .graphicsLayer {
+                                scaleX = scale
+                                scaleY = scale
+                                translationX = offset.x
+                                translationY = offset.y + dragY
+                            },
                     )
             }
         }
