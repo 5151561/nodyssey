@@ -1,15 +1,15 @@
 {
   "schema": 1,
   "channel": "dev",
-  "versionName": "1.2.23",
-  "tag": "v1.2.23",
-  "publishedOn": "2026-12-12",
-  "notes": "### 新增\n\n- 可开关共享元素转场与预测性返回。\n\n### 改进\n\n- 列表与帖子详情滚动更流畅。\n- 冷启动、图片加载与内容解析更快。\n- 大图缩放改为按手势焦点缩放。\n- 测评报告原文与终端块对齐更准。\n\n### 修复\n\n- 点开大图不再重新加载、不闪黑。\n- SVG 放大模糊、排版错位与实体丢失。\n- 帖子热评标签显示异常。\n- 帖内刷新后回列表仍提示未读。\n- 超长卡片阴影导致崩溃。\n\n\n**Full Changelog**: https://github.com/5151561/nodyssey/compare/v1.2.22-dev.7...v1.2.23",
+  "versionName": "1.2.23.1",
+  "tag": "v1.2.23.1",
+  "publishedOn": "2026-12-15",
+  "notes": "### 修复\n\n- 修复帖子正文中列表项等位置的文字丢失。\n- 修复测评报告中的终端色块缩放时出现竖缝。\n\n\n**Full Changelog**: https://github.com/5151561/nodyssey/compare/v1.2.23...v1.2.23.1",
   "apk": {
-    "name": "nodyssey-v1.2.23.apk",
-    "url": "https://github.com/5151561/nodyssey/releases/download/v1.2.23/nodyssey-v1.2.23.apk",
-    "sizeBytes": 6253523,
-    "sha256": "e2895c397f4611046f1476b4113e702d9e4c95dd98ffcb4ecdbbf6b19bec6ed6"
+    "name": "nodyssey-v1.2.23.1.apk",
+    "url": "https://github.com/5151561/nodyssey/releases/download/v1.2.23.1/nodyssey-v1.2.23.1.apk",
+    "sizeBytes": 6253527,
+    "sha256": "388521c5b515db5221efed24b9926c0bfe550cb1290ac8c17f5920cf37958820"
   },
-  "releaseUrl": "https://github.com/5151561/nodyssey/releases/tag/v1.2.23"
+  "releaseUrl": "https://github.com/5151561/nodyssey/releases/tag/v1.2.23.1"
 }
