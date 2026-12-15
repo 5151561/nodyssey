@@ -85,10 +85,20 @@ private class TextSelectionRegistry {
     fun clearAll() {
         states.forEach { if (it.hasSelection()) it.clear() }
     }
+
+    fun hasSelection(): Boolean = states.any { it.hasSelection() }
 }
 
 /** Null outside [DismissTextSelectionOnTap]: a body there keeps the container's own behaviour. */
 private val LocalTextSelectionRegistry = staticCompositionLocalOf<TextSelectionRegistry?> { null }
+
+/**
+ * Reports whether any `SelectionContainer` in scope currently holds a non-empty selection.
+ *
+ * Used by [io.github.plaza.designsys.component.selectableTextLinks] so a tap that lands on a link
+ * while a selection is up puts the selection down instead of opening the browser.
+ */
+internal val LocalHasActiveTextSelection = staticCompositionLocalOf<() -> Boolean> { { false } }
 
 private fun SelectionState.hasSelection(): Boolean = selectedTexts.any { it.isNotEmpty() }
 
@@ -126,7 +136,14 @@ internal fun RichSelectionContainer(
             val toolbar = remember(platformToolbar, state) {
                 platformToolbar?.let { SteadySelectionToolbar(it, state) }
             }
-            CompositionLocalProvider(LocalTextContextMenuToolbarProvider provides toolbar) {
+            val hasSelection =
+                remember(state, registry) {
+                    { state.hasSelection() || registry?.hasSelection() == true }
+                }
+            CompositionLocalProvider(
+                LocalTextContextMenuToolbarProvider provides toolbar,
+                LocalHasActiveTextSelection provides hasSelection,
+            ) {
                 SelectionContainer(state = state, content = content)
             }
         }

@@ -3,14 +3,18 @@ package io.github.plaza.designsys.component
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.TextLayoutResult
+import io.github.plaza.designsys.richtext.LocalHasActiveTextSelection
 
 /**
  * Tells whoever will open a link that a link is *about* to be opened.
@@ -35,6 +39,12 @@ fun interface LinkPrefetcher {
 /** The prefetcher in force, swapped in at the composition root beside `LocalUriHandler`. */
 val LocalLinkPrefetcher = staticCompositionLocalOf { LinkPrefetcher {} }
 
+/** Annotation tag for URL links rendered through [selectableTextLinks]. */
+const val TEXT_LINK_URL_TAG = "plaza.link.url"
+
+/** Annotation tag for in-app clickable runs (such as quote chips) rendered through [selectableTextLinks]. */
+const val TEXT_LINK_ACTION_TAG = "plaza.link.action"
+
 /**
  * Hands [LocalLinkPrefetcher] the URL under the finger the moment the finger lands on it.
  *
@@ -56,32 +66,131 @@ fun Modifier.prefetchLinksOnPress(
     text: AnnotatedString,
     layout: () -> TextLayoutResult?,
 ): Modifier {
-    if (text.isEmpty() || !text.hasLinkAnnotations(0, text.length)) return this
+    if (text.isEmpty() || !text.hasAnyUrlLinks()) return this
     val prefetcher = LocalLinkPrefetcher.current
     return this.pointerInput(text, prefetcher) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-            text.linkAt(down.position, layout())?.let(prefetcher::prefetch)
+            text.urlAt(down.position, layout())?.let(prefetcher::prefetch)
         }
     }
 }
 
 /**
- * The URL of the link drawn under [position], or null where there is no link — or no text.
+ * Handles link press-prefetch and short-tap activation without blocking an enclosing
+ * `SelectionContainer`'s long-press text selection.
  *
- * `getOffsetForPosition` answers with the *nearest* offset rather than admitting a miss, so a press
- * in the margin past the end of a line comes back as that line's last character. The line's own
- * horizontal bounds are checked first, which is what keeps a tap on the empty half of a short line
- * from warming whatever link happens to end it.
+ * Official `LinkAnnotation.Url` / `LinkAnnotation.Clickable` in Compose Foundation 1.13.0-alpha02
+ * mount a child `Box(Modifier.combinedClickable(...))` over each link in `TextLinkScope`. That
+ * child consumes `DOWN` on [PointerEventPass.Main] before the parent `SelectionContainer`'s
+ * `SelectionGesturesKt.awaitDown` sees it, so long-pressing a link cannot start selection and
+ * releasing after a long press fires `onClick` instead. Watching `DOWN` without consuming it lets
+ * `SelectionContainer` own long-press selection while a clean short tap still opens the link.
+ * Remove this workaround once Compose Foundation lets long presses on `LinkAnnotation` reach an
+ * enclosing `SelectionContainer`.
  */
-private fun AnnotatedString.linkAt(
+@Composable
+fun Modifier.selectableTextLinks(
+    text: AnnotatedString,
+    layout: () -> TextLayoutResult?,
+    onUrlClick: ((String) -> Unit)? = null,
+    onActionClick: ((String) -> Unit)? = null,
+): Modifier {
+    val hasUrls = text.hasAnyUrlLinks()
+    val hasActions = onActionClick != null && text.hasStringAnnotations(TEXT_LINK_ACTION_TAG, 0, text.length)
+    if (text.isEmpty() || (!hasUrls && !hasActions)) return this
+    val prefetcher = LocalLinkPrefetcher.current
+    val hasActiveSelection = LocalHasActiveTextSelection.current
+    val currentOnUrlClick by rememberUpdatedState(onUrlClick)
+    val currentOnActionClick by rememberUpdatedState(onActionClick)
+    return this.pointerInput(text, prefetcher, hasUrls, hasActions) {
+        awaitEachGesture {
+            val initialDown = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            val hadSelection = hasActiveSelection()
+            val initialHit = text.textLinkAt(initialDown.position, layout())
+            if (initialHit?.tag == TEXT_LINK_URL_TAG) {
+                prefetcher.prefetch(initialHit.value)
+            }
+            if (initialHit == null || hadSelection) return@awaitEachGesture
+            val handler =
+                when (initialHit.tag) {
+                    TEXT_LINK_URL_TAG -> currentOnUrlClick
+                    TEXT_LINK_ACTION_TAG -> currentOnActionClick
+                    else -> null
+                } ?: return@awaitEachGesture
+
+            // Check the same DOWN on Main without consuming it so SelectionContainer still sees an
+            // unconsumed DOWN and can start long-press text selection on links just like plain text.
+            val mainDown =
+                awaitPointerEvent(PointerEventPass.Main).changes.firstOrNull { it.id == initialDown.id }
+                    ?: return@awaitEachGesture
+            if (mainDown.isConsumed) return@awaitEachGesture
+
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Main)
+                if (event.changes.size > 1) return@awaitEachGesture
+                val change = event.changes.firstOrNull { it.id == mainDown.id } ?: return@awaitEachGesture
+                if (change.isConsumed) return@awaitEachGesture
+                if ((change.position - mainDown.position).getDistance() > viewConfiguration.touchSlop) {
+                    return@awaitEachGesture
+                }
+                if (change.changedToUp()) {
+                    if (change.uptimeMillis - mainDown.uptimeMillis < viewConfiguration.longPressTimeoutMillis) {
+                        change.consume()
+                        handler(initialHit.value)
+                    }
+                    return@awaitEachGesture
+                }
+            }
+        }
+    }
+}
+
+private data class TextLinkHit(
+    val tag: String,
+    val value: String,
+)
+
+private fun AnnotatedString.hasAnyUrlLinks(): Boolean =
+    hasStringAnnotations(TEXT_LINK_URL_TAG, 0, length) || hasLinkAnnotations(0, length)
+
+private fun AnnotatedString.urlAt(
     position: Offset,
     layout: TextLayoutResult?,
-): String? {
+): String? = textLinkAt(position, layout)?.takeIf { it.tag == TEXT_LINK_URL_TAG }?.value
+
+/**
+ * The link or action annotation drawn under [position], or null where there is none.
+ *
+ * `getOffsetForPosition` answers with the *nearest* cursor offset rather than admitting a miss (and
+ * maps the right half of character `i` to `i + 1`). Checking the line bounds and the character
+ * bounding box ensures a press in the empty margin past a short line never hits a trailing link,
+ * while tapping the right half of a link's final glyph still hits that link.
+ */
+private fun AnnotatedString.textLinkAt(
+    position: Offset,
+    layout: TextLayoutResult?,
+): TextLinkHit? {
     val result = layout ?: return null
+    if (isEmpty()) return null
     val line = result.getLineForVerticalPosition(position.y)
+    if (position.y < result.getLineTop(line) || position.y > result.getLineBottom(line)) return null
     if (position.x < result.getLineLeft(line) || position.x > result.getLineRight(line)) return null
-    val offset = result.getOffsetForPosition(position)
-    return getLinkAnnotations(offset, offset)
+    val rawOffset = result.getOffsetForPosition(position)
+    val charIndex =
+        when {
+            rawOffset < length && position.x in result.getBoundingBox(rawOffset).let { it.left..it.right } -> rawOffset
+            rawOffset > 0 && position.x in result.getBoundingBox(rawOffset - 1).let { it.left..it.right } -> rawOffset - 1
+            else -> return null
+        }
+    getStringAnnotations(TEXT_LINK_URL_TAG, charIndex, charIndex)
+        .firstOrNull()
+        ?.let { return TextLinkHit(TEXT_LINK_URL_TAG, it.item) }
+    getStringAnnotations(TEXT_LINK_ACTION_TAG, charIndex, charIndex)
+        .firstOrNull()
+        ?.let { return TextLinkHit(TEXT_LINK_ACTION_TAG, it.item) }
+    getLinkAnnotations(charIndex, charIndex)
         .firstNotNullOfOrNull { (it.item as? LinkAnnotation.Url)?.url }
+        ?.let { return TextLinkHit(TEXT_LINK_URL_TAG, it) }
+    return null
 }

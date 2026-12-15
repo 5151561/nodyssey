@@ -81,6 +81,7 @@ fun WrapTable(
     rows: List<List<WrapCell>>,
     onImageClick: (String) -> Unit,
     modifier: Modifier = Modifier,
+    onLinkClick: ((String) -> Unit)? = null,
 ) {
     if (rows.isEmpty()) return
     val columnCount = rows.maxOf { it.size }
@@ -132,6 +133,7 @@ fun WrapTable(
                             style = if (rowIndex == 0) headerStyle else cellStyle,
                             width = widths[columnIndex],
                             onImageClick = onImageClick,
+                            onLinkClick = onLinkClick,
                         )
                     }
                 }
@@ -164,6 +166,7 @@ private fun CellContent(
     style: TextStyle,
     width: Dp,
     onImageClick: (String) -> Unit,
+    onLinkClick: ((String) -> Unit)?,
 ) {
     Column(
         modifier = Modifier
@@ -175,7 +178,7 @@ private fun CellContent(
         if (cell != null && cell.text.isNotEmpty()) {
             // A 拼车 post files its benchmark reports in a table column, so this cell is where most
             // of the outbound links in a thread actually are — and the one place worth telling the
-            // browser about a link while the finger is still on it. See `prefetchLinksOnPress`.
+            // browser about a link while the finger is still on it. See `selectableTextLinks`.
             var layout by remember(cell.text) { mutableStateOf<TextLayoutResult?>(null) }
             Text(
                 text = cell.text,
@@ -187,7 +190,7 @@ private fun CellContent(
                     MaterialTheme.colorScheme.onSurface
                 },
                 onTextLayout = { layout = it },
-                modifier = Modifier.prefetchLinksOnPress(cell.text) { layout },
+                modifier = Modifier.selectableTextLinks(cell.text, layout = { layout }, onUrlClick = onLinkClick),
             )
         }
         cell?.images?.forEach { image ->

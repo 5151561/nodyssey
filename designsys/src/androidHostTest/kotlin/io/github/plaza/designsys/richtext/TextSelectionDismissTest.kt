@@ -24,6 +24,7 @@ import io.github.plaza.core.richtext.InlineNode
 import io.github.plaza.core.richtext.RichNode
 import io.github.plaza.designsys.theme.PlazaTheme
 import kotlinx.coroutines.awaitCancellation
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -52,7 +53,12 @@ class TextSelectionDismissTest {
 
     private val toolbar = RecordingToolbar()
 
-    private fun setContent() {
+    private val openedLinks = mutableListOf<String>()
+
+    private fun setContent(
+        nodes: List<RichNode> = listOf(RichNode.Paragraph(listOf(InlineNode.Text(BODY)))),
+    ) {
+        openedLinks.clear()
         composeRule.setContent {
             PlazaTheme {
                 CompositionLocalProvider(
@@ -62,8 +68,8 @@ class TextSelectionDismissTest {
                     DismissTextSelectionOnTap {
                         Column {
                             RichContent(
-                                nodes = listOf(RichNode.Paragraph(listOf(InlineNode.Text(BODY)))),
-                                onLinkClick = {},
+                                nodes = nodes,
+                                onLinkClick = openedLinks::add,
                                 onImageClick = {},
                             )
                             Box(Modifier.fillMaxWidth().height(200.dp).testTag(ELSEWHERE))
@@ -104,6 +110,75 @@ class TextSelectionDismissTest {
         assertTrue(toolbar.open)
     }
 
+    @Test
+    fun `long pressing a link selects its text without opening the url`() {
+        setContent(
+            nodes =
+            listOf(
+                RichNode.Paragraph(listOf(InlineNode.Link(text = LINK_TEXT, url = LINK_URL))),
+            ),
+        )
+
+        composeRule.onNodeWithText(LINK_TEXT).performTouchInput { longClick(center) }
+        composeRule.waitForIdle()
+
+        assertTrue("long press on a link did not open the selection toolbar", toolbar.open)
+        assertTrue(TextContextMenuKeys.CopyKey in keys())
+        assertEquals("long press must not trigger link navigation", emptyList<String>(), openedLinks)
+    }
+
+    @Test
+    fun `tapping a link opens the url and tapping it while selected only dismisses selection`() {
+        setContent(
+            nodes =
+            listOf(
+                RichNode.Paragraph(listOf(InlineNode.Link(text = LINK_TEXT, url = LINK_URL))),
+            ),
+        )
+
+        composeRule.onNodeWithText(LINK_TEXT).performTouchInput { click(center) }
+        composeRule.waitForIdle()
+
+        assertEquals(listOf(LINK_URL), openedLinks)
+        assertFalse(toolbar.open)
+
+        // Start selection by long-pressing the link, then tap the link to put the selection down.
+        composeRule.onNodeWithText(LINK_TEXT).performTouchInput { longClick(center) }
+        composeRule.waitForIdle()
+        assertTrue(toolbar.open)
+
+        composeRule.onNodeWithText(LINK_TEXT).performTouchInput { click(center) }
+        composeRule.waitForIdle()
+
+        assertFalse("tapping a link while selected should dismiss selection", toolbar.open)
+        assertEquals("dismissing selection on a link must not open the url", listOf(LINK_URL), openedLinks)
+    }
+
+    @Test
+    fun `long pressing a link inside a table cell also selects text without opening the url`() {
+        setContent(
+            nodes =
+            listOf(
+                RichNode.Table(
+                    cells =
+                    listOf(
+                        listOf(listOf(InlineNode.Text("项")), listOf(InlineNode.Text("链接"))),
+                        listOf(
+                            listOf(InlineNode.Text("报告")),
+                            listOf(InlineNode.Link(text = LINK_TEXT, url = LINK_URL)),
+                        ),
+                    ),
+                ),
+            ),
+        )
+
+        composeRule.onNodeWithText(LINK_TEXT).performTouchInput { longClick(center) }
+        composeRule.waitForIdle()
+
+        assertTrue("long press on a table link did not open the selection toolbar", toolbar.open)
+        assertEquals(emptyList<String>(), openedLinks)
+    }
+
     private class RecordingToolbar : TextContextMenuProvider {
         var dataProvider: TextContextMenuDataProvider? = null
         var open = false
@@ -121,6 +196,8 @@ class TextSelectionDismissTest {
 
     private companion object {
         const val BODY = "手机号注册的，开始要验证真人了"
+        const val LINK_TEXT = "https://www.nodeseek.com/post-1129454-1"
+        const val LINK_URL = "https://www.nodeseek.com/post-1129454-1"
         const val ELSEWHERE = "elsewhere"
     }
 }

@@ -10,7 +10,6 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.text.LinkAnnotation
 import androidx.test.core.app.ApplicationProvider
 import coil3.ColorImage
 import coil3.ImageLoader
@@ -24,6 +23,7 @@ import coil3.request.ImageResult
 import coil3.request.SuccessResult
 import io.github.plaza.core.richtext.InlineNode
 import io.github.plaza.core.richtext.RichNode
+import io.github.plaza.designsys.component.TEXT_LINK_URL_TAG
 import io.github.plaza.designsys.image.AllowMeteredImage
 import io.github.plaza.designsys.image.ImagesDeferredException
 import io.github.plaza.designsys.richtext.resetNaturalImageSizes
@@ -88,8 +88,8 @@ class RichContentTest {
 
         val cell = composeRule.onNodeWithText("NQ").assertIsDisplayed().fetchSemanticsNode()
         val text = cell.config[SemanticsProperties.Text].single()
-        val url = text.getLinkAnnotations(0, text.length).single().item as LinkAnnotation.Url
-        assertTrue("expected the NQ report's URL, was ${url.url}", url.url == NQ_URL)
+        val url = text.getStringAnnotations(TEXT_LINK_URL_TAG, 0, text.length).single().item
+        assertTrue("expected the NQ report's URL, was $url", url == NQ_URL)
 
         // Clicked on the first glyph rather than at the node's middle, which is where `performClick`
         // would land: a narrow table is stretched to fill its container, so the cell is far wider

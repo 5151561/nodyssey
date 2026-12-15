@@ -75,6 +75,7 @@ fun SpecTable(
     labelMinWidth: Dp = MIN_COLUMN_WIDTH,
     /** Recessed into the card by default; a table inside something already recessed passes the card. */
     containerColor: Color = LocalPlazaLayers.current.inset,
+    onLinkClick: ((String) -> Unit)? = null,
 ) {
     if (rows.isEmpty()) return
     val cells = rememberScrollState()
@@ -121,16 +122,19 @@ fun SpecTable(
             Column {
                 SpecHeaderCell(text = AnnotatedString(""), width = widths.label, height = heights.header)
                 rows.forEachIndexed { rowIndex, row ->
+                    var labelLayout by remember(row.label) { mutableStateOf<TextLayoutResult?>(null) }
                     Text(
                         text = row.label,
                         style = labelStyle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        onTextLayout = { labelLayout = it },
                         modifier = Modifier
                             .width(widths.label)
                             .onBaseline(heights.rows[rowIndex])
-                            .padding(horizontal = Spacing.sm),
+                            .padding(horizontal = Spacing.sm)
+                            .selectableTextLinks(row.label, layout = { labelLayout }, onUrlClick = onLinkClick),
                     )
                 }
             }
@@ -165,7 +169,7 @@ fun SpecTable(
                                         .width(widths.cells[index])
                                         .onBaseline(heights.rows[rowIndex])
                                         .padding(horizontal = Spacing.sm)
-                                        .prefetchLinksOnPress(cell) { layout },
+                                        .selectableTextLinks(cell, layout = { layout }, onUrlClick = onLinkClick),
                                 )
                             }
                     }

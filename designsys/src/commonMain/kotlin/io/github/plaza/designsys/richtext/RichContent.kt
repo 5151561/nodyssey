@@ -59,13 +59,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.LinkAnnotation
-import androidx.compose.ui.text.LinkInteractionListener
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -73,7 +70,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withLink
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -97,6 +94,8 @@ import io.github.plaza.designsys.component.PlazaIcons
 import io.github.plaza.designsys.component.PlazaSpinner
 import io.github.plaza.designsys.component.SkippedImagePlaceholder
 import io.github.plaza.designsys.component.SpecTable
+import io.github.plaza.designsys.component.TEXT_LINK_ACTION_TAG
+import io.github.plaza.designsys.component.TEXT_LINK_URL_TAG
 import io.github.plaza.designsys.component.TerminalGround
 import io.github.plaza.designsys.component.TerminalInk
 import io.github.plaza.designsys.component.WrapCell
@@ -104,9 +103,9 @@ import io.github.plaza.designsys.component.WrapCellImage
 import io.github.plaza.designsys.component.WrapTable
 import io.github.plaza.designsys.component.asSpecTable
 import io.github.plaza.designsys.component.imageLoadFailureText
-import io.github.plaza.designsys.component.prefetchLinksOnPress
 import io.github.plaza.designsys.component.rememberClipboardCopy
 import io.github.plaza.designsys.component.rememberTerminalText
+import io.github.plaza.designsys.component.selectableTextLinks
 import io.github.plaza.designsys.component.specTableFits
 import io.github.plaza.designsys.editor.previousGraphemeBoundary
 import io.github.plaza.designsys.image.ImageLoadFailure
@@ -1132,25 +1131,14 @@ private fun DataTable(
     onImageClick: (String) -> Unit,
 ) {
     val primaryColor = MaterialTheme.colorScheme.primary
-    val linkStyles =
+    val linkStyle =
         remember(primaryColor) {
-            TextLinkStyles(
-                style =
-                SpanStyle(
-                    color = primaryColor,
-                    textDecoration = TextDecoration.Underline,
-                ),
+            SpanStyle(
+                color = primaryColor,
+                textDecoration = TextDecoration.Underline,
             )
         }
     val codeBackground = LocalPlazaLayers.current.inset
-    // One remembered listener, for the reason spelled out in [InlineText]: a lambda built per cell
-    // makes every `LinkAnnotation.Url` compare unequal and rebuilds the whole grid each pass.
-    val linkListener =
-        remember(onLinkClick) {
-            LinkInteractionListener { link ->
-                if (link is LinkAnnotation.Url) onLinkClick(link.url)
-            }
-        }
     val content = node.content
     val tableQuoteRefs =
         remember(content) {
@@ -1173,11 +1161,11 @@ private fun DataTable(
             }
         }
     val cells =
-        remember(content, linkStyles, codeBackground, linkListener, quoteLabels) {
+        remember(content, linkStyle, codeBackground, quoteLabels) {
             content.map { row ->
                 row.map { inlines ->
                     WrapCell(
-                        text = cellText(inlines, linkStyles, codeBackground, linkListener, quoteLabels),
+                        text = cellText(inlines, linkStyle, codeBackground, quoteLabels),
                         images =
                         inlines.filterIsInstance<InlineNode.Image>().map {
                             WrapCellImage(url = it.url, alt = it.alt)
@@ -1192,9 +1180,9 @@ private fun DataTable(
         val texts = remember(cells) { cells.map { row -> row.map(WrapCell::text) } }
         val (columns, rows) = texts.asSpecTable()
         if (!hasImages && rows.isNotEmpty() && specTableFits(columns, rows, available)) {
-            SpecTable(columns = columns, rows = rows)
+            SpecTable(columns = columns, rows = rows, onLinkClick = onLinkClick)
         } else {
-            WrapTable(rows = cells, onImageClick = onImageClick)
+            WrapTable(rows = cells, onImageClick = onImageClick, onLinkClick = onLinkClick)
         }
     }
 }
@@ -1210,25 +1198,21 @@ private fun DataTable(
  */
 private fun cellText(
     inlines: List<InlineNode>,
-    linkStyles: TextLinkStyles,
+    linkStyle: SpanStyle,
     codeBackground: Color,
-    linkListener: LinkInteractionListener,
     quoteLabels: Map<InlineNode.QuoteRef, String>,
 ): AnnotatedString = buildAnnotatedString {
     inlines.forEach { inline ->
         when (inline) {
             is InlineNode.Text -> withSpan(inline.style, codeBackground) { append(inline.text) }
 
-            is InlineNode.Link ->
-                withLink(
-                    LinkAnnotation.Url(
-                        url = inline.url,
-                        styles = linkStyles,
-                        linkInteractionListener = linkListener,
-                    ),
-                ) {
+            is InlineNode.Link -> {
+                val start = length
+                withStyle(linkStyle) {
                     withSpan(inline.style, codeBackground) { append(inline.text) }
                 }
+                addStringAnnotation(TEXT_LINK_URL_TAG, inline.url, start, length)
+            }
 
             is InlineNode.Sticker -> append(inline.alt.orEmpty())
 
@@ -1304,29 +1288,23 @@ private fun InlineText(
         }
 
     val primaryColor = MaterialTheme.colorScheme.primary
-    val linkStyles =
+    val linkStyle =
         remember(primaryColor) {
-            TextLinkStyles(
-                style =
-                SpanStyle(
-                    color = primaryColor,
-                    textDecoration = TextDecoration.Underline,
-                ),
+            SpanStyle(
+                color = primaryColor,
+                textDecoration = TextDecoration.Underline,
             )
         }
     val codeBackground = LocalPlazaLayers.current.inset
     val quoteBackground = MaterialTheme.colorScheme.primaryContainer
     val onPrimaryContainer = MaterialTheme.colorScheme.onPrimaryContainer
-    val quoteLinkStyles =
+    val quoteLinkStyle =
         remember(onPrimaryContainer) {
-            TextLinkStyles(
-                style =
-                SpanStyle(
-                    color = onPrimaryContainer,
-                    fontSize = QUOTE_LABEL_SIZE,
-                    fontWeight = FontWeight.SemiBold,
-                    fontFeatureSettings = TABULAR_FIGURES,
-                ),
+            SpanStyle(
+                color = onPrimaryContainer,
+                fontSize = QUOTE_LABEL_SIZE,
+                fontWeight = FontWeight.SemiBold,
+                fontFeatureSettings = TABULAR_FIGURES,
             )
         }
     val quoteLabels =
@@ -1348,44 +1326,19 @@ private fun InlineText(
     val stickerFallback =
         if (meta.stickers.isEmpty()) "" else stringResource(Res.string.richtext_sticker_fallback)
 
-    /*
-     * One listener per kind, remembered, rather than a fresh lambda per annotation.
-     *
-     * `LinkAnnotation.Url.equals` compares its `linkInteractionListener`, which for a lambda means
-     * reference equality. A listener built inside the loop is a new instance on every composition, so
-     * the whole AnnotatedString compared unequal every time: the `remember(text)` below reset the
-     * layout result to null and the quote chips lost their background for a frame, `Text` could never
-     * skip recomposition, and the string was rebuilt from scratch on every pass.
-     *
-     * Each listener recovers what it needs from the annotation it is handed — the URL sits on the
-     * annotation, and the quote reference comes back through its tag.
-     */
-    val linkListener =
-        remember(onLinkClick) {
-            LinkInteractionListener { link ->
-                if (link is LinkAnnotation.Url) onLinkClick(link.url)
-            }
-        }
-    val quoteListener =
-        remember(meta.quotesByTag, onQuoteRefClick) {
-            LinkInteractionListener { link ->
-                if (link is LinkAnnotation.Clickable) meta.quotesByTag[link.tag]?.let(onQuoteRefClick)
-            }
-        }
-
     // The ranges are offsets into the string the same pass produces, so the two are remembered
-    // together or not at all.
+    // together or not at all. Links use string annotations rather than `LinkAnnotation` so Compose's
+    // `TextLinkScope` does not consume `DOWN` on `Main` and block long-press text selection inside
+    // `SelectionContainer` — see [selectableTextLinks].
     val (text, quoteRanges) =
         remember(
             inlines,
-            linkStyles,
-            quoteLinkStyles,
+            linkStyle,
+            quoteLinkStyle,
             codeBackground,
             quoteLabels,
             imageLabels,
             stickerFallback,
-            linkListener,
-            quoteListener,
         ) {
             var ranges: MutableList<IntRange>? = null
             val built =
@@ -1434,15 +1387,11 @@ private fun InlineText(
 
                             is InlineNode.Link ->
                                 appendWithPangu(inline.text, inline.style.code) {
-                                    withLink(
-                                        LinkAnnotation.Url(
-                                            url = inline.url,
-                                            styles = linkStyles,
-                                            linkInteractionListener = linkListener,
-                                        ),
-                                    ) {
+                                    val start = length
+                                    withStyle(linkStyle) {
                                         withSpan(inline.style, codeBackground) { append(inline.text) }
                                     }
+                                    addStringAnnotation(TEXT_LINK_URL_TAG, inline.url, start, length)
                                 }
 
                             is InlineNode.Sticker -> {
@@ -1460,33 +1409,27 @@ private fun InlineText(
                             is InlineNode.Image -> {
                                 val label = imageLabels.getValue(inline)
                                 appendWithPangu(label, false) {
-                                    withLink(
-                                        LinkAnnotation.Url(
-                                            url = inline.url,
-                                            styles = linkStyles,
-                                            linkInteractionListener = linkListener,
-                                        ),
-                                    ) {
-                                        append(label)
-                                    }
+                                    val start = length
+                                    withStyle(linkStyle) { append(label) }
+                                    addStringAnnotation(TEXT_LINK_URL_TAG, inline.url, start, length)
                                 }
                             }
 
                             is InlineNode.QuoteRef -> {
                                 val start = length
-                                withLink(
-                                    LinkAnnotation.Clickable(
-                                        tag = QUOTE_PREFIX + inline.name + inline.floor,
-                                        styles = quoteLinkStyles,
-                                        linkInteractionListener = quoteListener,
-                                    ),
-                                ) {
+                                withStyle(quoteLinkStyle) {
                                     // Spaces reserve the chip's horizontal padding without introducing a
                                     // separate inline layout whose baseline can drift from this paragraph.
                                     append(QUOTE_HORIZONTAL_SPACE)
                                     append(quoteLabels.getValue(inline).replace(' ', '\u00A0').unbreakable())
                                     append(QUOTE_HORIZONTAL_SPACE)
                                 }
+                                addStringAnnotation(
+                                    TEXT_LINK_ACTION_TAG,
+                                    QUOTE_PREFIX + inline.name + inline.floor,
+                                    start,
+                                    length,
+                                )
                                 (ranges ?: ArrayList<IntRange>(2).also { ranges = it }).add(start until length)
                                 prevChar = ' '
                                 prevIsCode = false
@@ -1628,7 +1571,12 @@ private fun InlineText(
             style = fittedStyle,
             inlineContent = stickerContent,
             onTextLayout = { layoutRef.value = it },
-            modifier = Modifier.prefetchLinksOnPress(text) { layoutRef.value },
+            modifier =
+            Modifier.selectableTextLinks(
+                text = text,
+                layout = { layoutRef.value },
+                onUrlClick = onLinkClick,
+            ),
         )
         return
     }
@@ -1639,55 +1587,58 @@ private fun InlineText(
         style = fittedStyle,
         inlineContent = stickerContent,
         onTextLayout = { textLayoutResult = it },
-        // `prefetchLinksOnPress` before the link handling, not after: the browser is told which page
-        // is coming while the finger is still down, and `LinkAnnotation` only ever reports the
-        // release.
         modifier =
-        Modifier.prefetchLinksOnPress(text) { textLayoutResult }.drawBehind {
-            val layout = textLayoutResult ?: return@drawBehind
-            val chipHeight = QUOTE_HEIGHT.toPx()
-            val labelCenter = QUOTE_LABEL_CENTER.toPx()
-            quoteRanges.forEach { range ->
-                var start = range.first
-                while (start <= range.last) {
-                    val line = layout.getLineForOffset(start)
-                    var end = start + 1
-                    while (end <= range.last && layout.getLineForOffset(end) == line) end++
+        Modifier
+            .selectableTextLinks(
+                text = text,
+                layout = { textLayoutResult },
+                onUrlClick = onLinkClick,
+                onActionClick = { tag -> meta.quotesByTag[tag]?.let(onQuoteRefClick) },
+            ).drawBehind {
+                val layout = textLayoutResult ?: return@drawBehind
+                val chipHeight = QUOTE_HEIGHT.toPx()
+                val labelCenter = QUOTE_LABEL_CENTER.toPx()
+                quoteRanges.forEach { range ->
+                    var start = range.first
+                    while (start <= range.last) {
+                        val line = layout.getLineForOffset(start)
+                        var end = start + 1
+                        while (end <= range.last && layout.getLineForOffset(end) == line) end++
 
-                    val first = layout.getBoundingBox(start)
-                    val last = layout.getBoundingBox(end - 1)
-                    val left = minOf(first.left, last.left)
-                    val right = maxOf(first.right, last.right)
-                    // Hung off the baseline rather than centred in the line box. The box is as tall
-                    // as the *paragraph's* 16sp font plus its leading, and its middle sits well
-                    // above the middle of a 12sp label — which drew the chip a couple of sp high,
-                    // with the label grazing its bottom edge.
-                    val centerY = layout.getLineBaseline(line) - labelCenter
-                    // Never taller than the line it sits on. The chip is a background, and a
-                    // background is drawn before everything else in the paragraph — including the
-                    // 表情 on the next line, whose box is opaque and simply covers whatever part of
-                    // the chip hangs down into it. A reply's 15/25 body, tighter still at the
-                    // smallest reading size and tighter again once a large 表情 gives up the fixed
-                    // line height, leaves a 22sp chip several sp too tall for its own line, which
-                    // is 「@某人 被表情包遮住」. Fitting it to the line costs a couple of sp of
-                    // height in exactly those cases and nothing in any other.
-                    val height =
-                        minOf(
-                            chipHeight,
-                            2f * minOf(centerY - layout.getLineTop(line), layout.getLineBottom(line) - centerY),
-                        )
-                    if (height > 0f) {
-                        drawRoundRect(
-                            color = quoteBackground,
-                            topLeft = Offset(left, centerY - height / 2f),
-                            size = Size(right - left, height),
-                            cornerRadius = CornerRadius(height / 2f),
-                        )
+                        val first = layout.getBoundingBox(start)
+                        val last = layout.getBoundingBox(end - 1)
+                        val left = minOf(first.left, last.left)
+                        val right = maxOf(first.right, last.right)
+                        // Hung off the baseline rather than centred in the line box. The box is as tall
+                        // as the *paragraph's* 16sp font plus its leading, and its middle sits well
+                        // above the middle of a 12sp label — which drew the chip a couple of sp high,
+                        // with the label grazing its bottom edge.
+                        val centerY = layout.getLineBaseline(line) - labelCenter
+                        // Never taller than the line it sits on. The chip is a background, and a
+                        // background is drawn before everything else in the paragraph — including the
+                        // 表情 on the next line, whose box is opaque and simply covers whatever part of
+                        // the chip hangs down into it. A reply's 15/25 body, tighter still at the
+                        // smallest reading size and tighter again once a large 表情 gives up the fixed
+                        // line height, leaves a 22sp chip several sp too tall for its own line, which
+                        // is 「@某人 被表情包遮住」. Fitting it to the line costs a couple of sp of
+                        // height in exactly those cases and nothing in any other.
+                        val height =
+                            minOf(
+                                chipHeight,
+                                2f * minOf(centerY - layout.getLineTop(line), layout.getLineBottom(line) - centerY),
+                            )
+                        if (height > 0f) {
+                            drawRoundRect(
+                                color = quoteBackground,
+                                topLeft = Offset(left, centerY - height / 2f),
+                                size = Size(right - left, height),
+                                cornerRadius = CornerRadius(height / 2f),
+                            )
+                        }
+                        start = end
                     }
-                    start = end
                 }
-            }
-        },
+            },
     )
 }
 
