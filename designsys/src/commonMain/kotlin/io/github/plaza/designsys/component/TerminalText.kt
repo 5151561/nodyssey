@@ -142,9 +142,10 @@ internal fun buildTerminalAnnotatedString(
     adjustments: TerminalCellAdjustments,
 ): AnnotatedString {
     if (spans.isEmpty() && adjustments.isNoOp) return AnnotatedString(text)
+    val runs = spans.joinBackgroundPadding(text)
     return buildAnnotatedString {
         append(text)
-        spans.forEach { span ->
+        runs.forEach { span ->
             val fill = BACKGROUND.getOrElse(span.bg ?: -1) { Color.Unspecified }
             addStyle(
                 SpanStyle(
@@ -158,20 +159,81 @@ internal fun buildTerminalAnnotatedString(
             )
         }
         if (!adjustments.isNoOp) {
-            appendCellAdjustmentSpans(text, adjustments)
+            appendCellAdjustmentSpans(text, runs, adjustments)
         }
     }
 }
 
+// Reports can reset SGR after the last glyph and reapply just the background for padding.
+// Keep the spaces in the same Text run to avoid a seam, but never extend an underline.
+private fun List<AnsiSpan>.joinBackgroundPadding(text: String): List<AnsiSpan> {
+    if (size < 2) return this
+    return buildList<AnsiSpan>(size) {
+        for (span in this@joinBackgroundPadding) {
+            val previous = lastOrNull()
+            if (
+                previous != null && previous.end == span.start &&
+                span.bg != null && span.bg == previous.bg &&
+                !previous.underline && !span.underline &&
+                (span.start until span.end).all { text[it] == ' ' }
+            ) {
+                this[lastIndex] = previous.copy(end = span.end)
+            } else {
+                add(span)
+            }
+        }
+    }
+}
+
+// Android paints a separate background rectangle at each letter-spacing change. Give a
+// single-line ANSI fill one spacing value so Text paints it in one pass. Share the wide
+// glyphs' extra advance with spaces, Latin text and box drawing in the same fill.
+private fun AnsiSpan.backgroundSpacing(
+    text: String,
+    wideStyle: SpanStyle?,
+): SpanStyle? {
+    if (bg == null || wideStyle == null || !wideStyle.letterSpacing.isEm) return null
+    var wide = 0
+    var count = 0
+    var index = start
+    while (index < end) {
+        val cp = TerminalColumns.codePointAt(text, index)
+        when {
+            TerminalColumns.cellsOf(cp) == 2 -> wide++
+            cp in 0x20..0x7E || cp in 0xA0..0xFF || cp in BOX_DRAWING_START..BOX_DRAWING_END -> Unit
+            else -> return null
+        }
+        count++
+        index += TerminalColumns.charCount(cp)
+    }
+    if (wide == 0 || wide == count) return null
+    val correction = wideStyle.letterSpacing.value * wide
+    return wideStyle.copy(letterSpacing = (correction / count).em)
+}
+
 private fun AnnotatedString.Builder.appendCellAdjustmentSpans(
     text: String,
+    spans: List<AnsiSpan>,
     adjustments: TerminalCellAdjustments,
 ) {
-    var runStart = -1
+    var runStart = 0
     var runStyle: SpanStyle? = null
     var index = 0
+    var nextSpan = 0
 
     while (index < text.length) {
+        val span = spans.getOrNull(nextSpan)
+        if (span != null && span.start == index) {
+            nextSpan++
+            val spacing = span.backgroundSpacing(text, adjustments.wideStyle)
+            if (spacing != null) {
+                runStyle?.let { addStyle(it, runStart, index) }
+                runStyle = null
+                addStyle(spacing, index, span.end)
+                index = span.end
+                continue
+            }
+        }
         val codePoint = TerminalColumns.codePointAt(text, index)
         val step = TerminalColumns.charCount(codePoint)
         val style =
@@ -182,17 +244,13 @@ private fun AnnotatedString.Builder.appendCellAdjustmentSpans(
                 else -> null
             }
         if (style != runStyle) {
-            if (runStyle != null && runStart >= 0) {
-                addStyle(runStyle, start = runStart, end = index)
-            }
+            runStyle?.let { addStyle(it, runStart, index) }
             runStyle = style
-            runStart = if (style != null) index else -1
+            runStart = index
         }
         index += step
     }
-    if (runStyle != null && runStart >= 0) {
-        addStyle(runStyle, start = runStart, end = text.length)
-    }
+    runStyle?.let { addStyle(it, runStart, index) }
 }
 
 private const val DEFAULT_MEASURE_SIZE_SP = 12f
@@ -204,6 +262,7 @@ private const val BOX_DRAWING_SAMPLE = "\u2500\u2500\u2500\u2500\u2500\u2500\u25
 private const val BRAILLE_START = 0x2800
 private const val BRAILLE_END = 0x28FF
 private const val BOX_DRAWING_START = 0x2500
+private const val BOX_DRAWING_END = 0x257F
 private const val BLOCK_ELEMENTS_END = 0x259F
 
 /**

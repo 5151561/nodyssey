@@ -54,23 +54,42 @@ class TerminalGridTest {
     }
 
     @Test
-    fun `ansi colour spans coexist with wide character alignment spans`() {
-        val decoded = AnsiDecoder.decode("\u001B[41m 机房 \u001B[0m.")
-        val wideStyle = SpanStyle(letterSpacing = 0.2f.em)
-        val adjustments =
-            TerminalCellAdjustments(
-                wideStyle = wideStyle,
-                brailleStyle = null,
-                boxDrawingStyle = null,
+    fun `each ANSI background shares only its own wide glyph spacing across mixed runs`() {
+        val decoded =
+            AnsiDecoder.decode(
+                " \u001B[42m极低         低 \u001B[43m 中等 \u001B[0m CPU: \u001B[47mXeon 步进6 (6代) × 8颗\u001B[0m\n" +
+                    "\u001B[47m╚═ 8核心, 8线程\u001B[0m.",
             )
-
+        val wideStyle = SpanStyle(letterSpacing = 0.2f.em)
+        val boxStyle = SpanStyle(textGeometricTransform = TextGeometricTransform(scaleX = 0.75f))
+        val adjustments = TerminalCellAdjustments(wideStyle, null, boxStyle)
         val result = buildTerminalAnnotatedString(decoded.text, decoded.spans, adjustments)
-        assertEquals(2, result.spanStyles.size)
-        // ANSI span covers the full " 机房 " badge; wide adjustment covers only "机房".
-        assertEquals(0, result.spanStyles[0].start)
-        assertEquals(4, result.spanStyles[0].end)
-        assertEquals(1, result.spanStyles[1].start)
-        assertEquals(3, result.spanStyles[1].end)
-        assertEquals(wideStyle, result.spanStyles[1].item)
+        val backgrounds = result.spanStyles.filterNot { it.item.letterSpacing.isEm }
+        assertEquals(decoded.spans.map { it.start to it.end }, backgrounds.map { it.start to it.end })
+        val spacing = result.spanStyles.filter { it.item.letterSpacing.isEm }
+        assertEquals(4, spacing.size)
+        val wideCounts = listOf(3, 2, 4, 4)
+        for ((index, span) in decoded.spans.withIndex()) {
+            val range = spacing[index]
+            assertEquals(span.start, range.start)
+            assertEquals(span.end, range.end)
+            assertEquals(
+                wideCounts[index] * wideStyle.letterSpacing.value,
+                (range.end - range.start) * range.item.letterSpacing.value,
+                0.001f,
+            )
+        }
+    }
+
+    @Test
+    fun `resetting SGR before same background padding does not split the fill or absorb the next value`() {
+        val decoded = AnsiDecoder.decode("\u001B[1;47;30m利用率5%\u001B[0m\u001B[47m   \u001B[31m42\u001B[0m")
+        val adjustments = TerminalCellAdjustments(SpanStyle(letterSpacing = 0.2f.em), null, null)
+        val result = buildTerminalAnnotatedString(decoded.text, decoded.spans, adjustments)
+        val ranges = result.spanStyles
+        assertEquals(decoded.text, result.text)
+        assertEquals(listOf(0 until 8, 8 until 10), ranges.filterNot { it.item.letterSpacing.isEm }.map { it.start until it.end })
+        val spacing = ranges.single { it.item.letterSpacing.isEm }
+        assertEquals(0 until 8, spacing.start until spacing.end)
     }
 }
