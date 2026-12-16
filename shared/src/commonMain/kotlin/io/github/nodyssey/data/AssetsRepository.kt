@@ -258,7 +258,7 @@ class NetworkAssetsRepository(
                     message = message,
                 )
             }
-            if (response.code == 401 || response.code == 403) {
+            if (response.code == 401) {
                 throw SiteException(SiteError.LoginRequired)
             }
             if (!response.isSuccessful) throw SiteException(SiteError.Http(response.code))

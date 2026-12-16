@@ -41,6 +41,7 @@ import io.github.nodyssey.ui.resources.status_empty_feed_body
 import io.github.nodyssey.ui.resources.status_empty_feed_title
 import io.github.nodyssey.ui.resources.status_empty_ledger_body
 import io.github.nodyssey.ui.resources.status_empty_ledger_title
+import io.github.nodyssey.ui.resources.status_forbidden_title
 import io.github.nodyssey.ui.resources.status_generic_body
 import io.github.nodyssey.ui.resources.status_http_title
 import io.github.nodyssey.ui.resources.status_level_required_action
@@ -122,7 +123,12 @@ fun SiteError.shortMessage(): String =
 
         SiteError.RateLimited -> stringResource(Res.string.status_rate_limited_title)
 
-        is SiteError.Http -> stringResource(Res.string.status_http_title, statusCode)
+        is SiteError.Http ->
+            if (statusCode == 403) {
+                stringResource(Res.string.status_forbidden_title)
+            } else {
+                stringResource(Res.string.status_http_title, statusCode)
+            }
 
         SiteError.NotWired -> stringResource(Res.string.status_not_wired_title)
 
@@ -337,7 +343,7 @@ fun SiteErrorState(
                 shape = StatusShapes.NetworkError,
                 containerColor = extra.warningContainer,
                 iconColor = extra.onWarningContainer,
-                title = stringResource(Res.string.status_http_title, error.statusCode),
+                title = error.shortMessage(),
                 description = stringResource(Res.string.status_generic_body),
                 primaryAction = retry,
                 secondaryAction =

@@ -116,13 +116,13 @@ class PostComposerRepositoryTest {
         }
 
     @Test
-    fun `a plain 403 still asks the user to sign in`() =
+    fun `a plain 403 does not send a signed-in author back to login`() =
         runTest {
             val error =
                 publishExpectingError(
                     StaticResponseInterceptor(code = 403, body = """{"success":false}"""),
                 )
-            assertEquals(SiteError.LoginRequired, error)
+            assertEquals(SiteError.Http(403), error)
         }
 
     /**

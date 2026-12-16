@@ -25,6 +25,20 @@ class ChallengeDetectorTest {
     private val detector = ChallengeDetector(NodeSeekSite.CONFIG.markers)
 
     @Test
+    fun `quoting a login or level refusal inside a post does not block reading`() {
+        val html = """<div class="post-content">查看本帖需要Lv5，您的权限不足</div>"""
+        assertNull(detector.detect(html, 200, emptyMap(), URL))
+    }
+
+    @Test
+    fun `a site frame cannot hide a forbidden response or a rate limit`() {
+        val html = """<div id="nsk-body"></div>"""
+        assertEquals(SiteError.Http(403), detector.detect(html, 403, emptyMap(), URL))
+        assertEquals(SiteError.Http(403), detector.detect("权限不足", 403, emptyMap(), URL))
+        assertEquals(SiteError.RateLimited, detector.detect(html, 429, emptyMap(), URL))
+    }
+
+    @Test
     fun `a real page is not a challenge`() {
         assertNull(detector.detect(Fixtures.load("page-1.html"), 200, emptyMap(), URL))
         assertNull(detector.detect(Fixtures.load("post-703863-1.html"), 200, emptyMap(), URL))
@@ -104,10 +118,6 @@ class ChallengeDetectorTest {
         )
     }
 
-    /**
-     * The level wall says 权限不足 too, which is one of the login markers — so this pins the order as
-     * much as the marker: read as a login wall, it offers 登录 to a reader who is already signed in.
-     */
     @Test
     fun `a level wall is its own state and carries the level`() {
         assertEquals(

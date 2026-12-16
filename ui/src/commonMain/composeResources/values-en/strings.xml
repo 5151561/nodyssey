@@ -109,7 +109,6 @@
     <string name="composer_publish_network_failed">the network timed out</string>
     <string name="composer_publish_login_required">your sign-in has expired</string>
     <string name="composer_publish_challenge">a human check is needed</string>
-    <string name="composer_publish_http">the server returned HTTP %1$d</string>
     <string name="composer_publish_unknown">try again in a moment</string>
     <string name="composer_preview_empty">The body preview turns up here</string>
     <string name="composer_just_now">just now</string>
@@ -759,7 +758,7 @@
     <string name="status_network_body">%1$s cannot be reached. Check the connection and try again.</string>
 
     <string name="status_challenge_title">The site wants to know you are not a robot</string>
-    <string name="status_challenge_body">%1$s has its access protection on. One tap in the browser and you are straight back to reading.</string>
+    <string name="status_challenge_body">%1$s requires a Cloudflare check. Follow the instructions in the in-app browser.</string>
     <string name="status_challenge_footnote">The check happens in the in-app browser and returns to the list on its own</string>
 
     <string name="status_sign_in_title">Sign in to see this</string>
@@ -810,8 +809,9 @@
     <string name="status_unparsable_body">Its structure is not what was expected, which usually means the site has changed. Have a look at the web version.</string>
 
     <string name="status_rate_limited_title">Too many requests</string>
-    <string name="status_rate_limited_body">%1$s search takes one request every two seconds. Waiting a moment is enough — no browser check needed.</string>
+    <string name="status_rate_limited_body">%1$s is limiting requests. Try again later.</string>
 
+    <string name="status_forbidden_title">Access denied (HTTP 403)</string>
     <string name="status_http_title">The server returned HTTP %1$d</string>
     <string name="status_unknown_title">Could not load</string>
     <string name="status_generic_body">Try again, or have a look at the web version.</string>

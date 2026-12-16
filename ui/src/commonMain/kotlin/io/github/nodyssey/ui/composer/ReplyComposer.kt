@@ -55,6 +55,7 @@ import io.github.nodyssey.data.composer.ImageAttachment
 import io.github.nodyssey.data.composer.PickedImage
 import io.github.nodyssey.data.composer.UploadFailure
 import io.github.nodyssey.ui.common.describedAsLoading
+import io.github.nodyssey.ui.common.shortMessage
 import io.github.nodyssey.ui.common.siteErrorRecovery
 import io.github.nodyssey.ui.resources.Res
 import io.github.nodyssey.ui.resources.action_back
@@ -64,7 +65,6 @@ import io.github.nodyssey.ui.resources.action_publish
 import io.github.nodyssey.ui.resources.action_retry
 import io.github.nodyssey.ui.resources.composer_image_default_name
 import io.github.nodyssey.ui.resources.composer_publish_challenge
-import io.github.nodyssey.ui.resources.composer_publish_http
 import io.github.nodyssey.ui.resources.composer_publish_login_required
 import io.github.nodyssey.ui.resources.composer_publish_network_failed
 import io.github.nodyssey.ui.resources.composer_publishing
@@ -629,12 +629,14 @@ private fun replyErrorReason(error: SiteError, detail: String?): String = when (
 
     is SiteError.Cloudflare -> stringResource(Res.string.composer_publish_challenge)
 
+    SiteError.RateLimited -> error.shortMessage()
+
     // The site's own sentence beats a status code whenever it sent one: a rejected reply comes back
     // as a 400 carrying "内容不能为空" or the duplicate-post refusal, and "服务器返回 HTTP 400"
     // would tell the user nothing they can act on.
     is SiteError.Http ->
         detail?.takeIf { it.isNotBlank() }
-            ?: stringResource(Res.string.composer_publish_http, error.statusCode)
+            ?: error.shortMessage()
 
     else -> detail?.takeIf { it.isNotBlank() } ?: stringResource(Res.string.post_reply_publish_unavailable)
 }

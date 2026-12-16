@@ -6,8 +6,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import io.github.nodyssey.core.NodeSeekSite
 import io.github.nodyssey.core.html.PostListParser
-import io.github.nodyssey.core.net.throwIfChallenge
-import io.github.nodyssey.core.net.throwIfNotJson
+import io.github.nodyssey.core.net.checkApiAnswer
 import io.github.nodyssey.model.FeedSort
 import io.github.plaza.core.AppClock
 import io.github.plaza.core.AppDispatchers
@@ -196,17 +195,7 @@ class DefaultPostComposerRepository(
                 ),
             )
         val body = response.body
-        throwIfChallenge(NodeSeekSite.NEW_DISCUSSION_API_PATH, body, response.header("cf-mitigated"))
-        if (response.code == 401 || response.code == 403) {
-            throw SiteException(SiteError.LoginRequired)
-        }
-        if (!response.isSuccessful) {
-            throw SiteException(
-                error = SiteError.Http(response.code),
-                detail = parseErrorDetail(body),
-            )
-        }
-        throwIfNotJson(NodeSeekSite.NEW_DISCUSSION_API_PATH, body)
+        response.checkApiAnswer(NodeSeekSite.NEW_DISCUSSION_API_PATH)
         parsePublishResponse(body, response.header("Location")) ?: findPublishedPostId(submission)
     }
 
@@ -244,12 +233,7 @@ class DefaultPostComposerRepository(
         val body = response.body
         // Challenge first, then status, then the body's own verdict — the same order and the
         // same reasons as [publish].
-        throwIfChallenge(NodeSeekSite.EDIT_DISCUSSION_API_PATH, body, response.header("cf-mitigated"))
-        if (response.code == 401 || response.code == 403) throw SiteException(SiteError.LoginRequired)
-        if (!response.isSuccessful) {
-            throw SiteException(error = SiteError.Http(response.code), detail = parseErrorDetail(body))
-        }
-        throwIfNotJson(NodeSeekSite.EDIT_DISCUSSION_API_PATH, body)
+        response.checkApiAnswer(NodeSeekSite.EDIT_DISCUSSION_API_PATH)
         throwIfRefused(body)
     }
 
@@ -335,21 +319,9 @@ class DefaultPostComposerRepository(
         }.getOrNull()
     }
 
-    private fun parseErrorDetail(body: String): String? {
-        val trimmed = body.trim()
-        if (trimmed.isEmpty() || trimmed.startsWith("<")) return null
-        return runCatching {
-            val root = json.parseToJsonElement(trimmed).jsonObject
-            listOf("message", "error").firstNotNullOfOrNull { key ->
-                root[key]?.jsonPrimitive?.contentOrNull
-            }
-        }.getOrNull() ?: trimmed.take(MAX_ERROR_DETAIL_LENGTH)
-    }
-
     private companion object {
         val DRAFT_KEY = stringPreferencesKey("draft")
         val POST_ID = Regex("""/post-(\d+)""")
         const val CSRF_TOKEN_LENGTH = 16
-        const val MAX_ERROR_DETAIL_LENGTH = 200
     }
 }

@@ -150,8 +150,7 @@ class NetworkVoteRepository(
      * A write whose answer is read before its status code.
      *
      * The vote endpoints refuse with 403, 422 and 500 depending on what went wrong, each carrying the
-     * sentence worth showing. Going through [JsonApi.postJson] would turn "You are not the owner of
-     * vote" into "please sign in".
+     * sentence worth showing. Keep the JSON contract shared with successful votes.
      */
     private suspend fun write(
         method: String,

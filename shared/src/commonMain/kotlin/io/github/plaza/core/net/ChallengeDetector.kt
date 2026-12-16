@@ -18,6 +18,12 @@ class ChallengeDetector(private val markers: PageMarkers) {
      * [SiteError.Cloudflare].
      */
     fun detect(html: String, statusCode: Int, headers: Map<String, String>, url: String): SiteError? {
+        val mitigated = headers.entries.firstOrNull { it.key.equals("cf-mitigated", ignoreCase = true) }?.value
+        if (isChallengeAnswer(html, mitigated, markers)) return SiteError.Cloudflare(url)
+        if (statusCode == 429) return SiteError.RateLimited
+        if (statusCode == 401) return SiteError.LoginRequired
+        if (statusCode in 200..299 && markers.content.any(html::contains)) return null
+
         // Before the login markers, not after: see [PageMarkers.levelRequired] — the two refusals
         // can share a phrase, and only the more specific one carries a level to show.
         markers.levelRequired.firstNotNullOfOrNull { it.find(html) }?.let { match ->
@@ -31,20 +37,12 @@ class ChallengeDetector(private val markers: PageMarkers) {
 
         if (markers.loginRequired.any { html.contains(it) }) return SiteError.LoginRequired
 
-        // A normal page from a Cloudflare-fronted site also carries `Server: cloudflare`, so only an
-        // explicit challenge signal counts — and real content always wins over a false positive.
-        if (markers.usablePage.any { html.contains(it) }) return null
+        if (statusCode == 403 || statusCode in 500..599) return SiteError.Http(statusCode)
 
-        val normalized = headers.mapKeys { it.key.lowercase() }
-        if (normalized["cf-mitigated"]?.lowercase() == "challenge") return SiteError.Cloudflare(url)
-        if (markers.challenge.any { html.contains(it) }) return SiteError.Cloudflare(url)
+        // Some site refusals (including short searches) use a 404 page with a normal frame.
+        if (markers.usablePage.any(html::contains)) return null
 
-        // After the Cloudflare checks, before the generic status handling: a 429 that carried a
-        // challenge is Cloudflare's, everything else is the site's own throttle, and "HTTP 429" as a
-        // screen title tells the reader nothing they can act on.
-        if (statusCode == 429 || markers.rateLimit.any { html.contains(it) }) {
-            return SiteError.RateLimited
-        }
+        if (markers.rateLimit.any(html::contains)) return SiteError.RateLimited
 
         if (statusCode !in 200..299) return SiteError.Http(statusCode)
 

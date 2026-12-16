@@ -1,10 +1,10 @@
 package io.github.nodyssey.data.imagehost
 
-import io.github.nodyssey.core.html.Selectors
 import io.github.plaza.core.net.HttpRequest
 import io.github.plaza.core.net.HttpTransport
 import io.github.plaza.core.net.SiteException
 import io.github.plaza.core.net.UploadProgress
+import io.github.plaza.core.net.isChallengeAnswer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -48,10 +48,9 @@ internal suspend fun HttpTransport.readBody(
     // HTML error page often enough that the looser test would report somebody's PHP stack trace
     // as a human-verification block; an HTML body with no marker falls through to [asJsonObject]
     // and comes out as [ImageHostError.Unparsable], which is what it is.
-    val isChallenge =
-        response.header("cf-mitigated")?.equals("challenge", ignoreCase = true) == true ||
-            Selectors.CLOUDFLARE_MARKERS.any(payload::contains)
-    if (isChallenge) throw ImageHostException(ImageHostError.Cloudflare)
+    if (isChallengeAnswer(payload, response.header("cf-mitigated"))) {
+        throw ImageHostException(ImageHostError.Cloudflare)
+    }
 
     val detail = payload.errorDetail()
     return when {

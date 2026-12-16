@@ -6,7 +6,6 @@ import io.github.plaza.core.net.HttpBody
 import io.github.plaza.core.net.HttpRequest
 import io.github.plaza.core.net.HttpTransport
 import io.github.plaza.core.net.SiteError
-import io.github.plaza.core.net.SiteException
 import kotlinx.coroutines.withContext
 
 /** A POST answer that survived transport and challenge classification; the status is the caller's to read. */
@@ -22,7 +21,7 @@ data class JsonPostResponse(
  * pages are still HTML — but they are authoritative where one exists, so prefer them over scraping.
  *
  * Endpoints under `/api/notification`, `/api/statistics` and `/api/admin`, and `/api/account/find`,
- * answer **500 when unauthenticated** rather than 401. [NodeSeekJsonClient] maps that quirk to
+ * can answer **500 with USER NOT FOUND** when unauthenticated. [NodeSeekJsonClient] maps that quirk to
  * [SiteError.LoginRequired] itself, so callers see the same error a 401 would have produced.
  */
 interface JsonSource {
@@ -115,14 +114,7 @@ class NodeSeekJsonClient(
     override suspend fun getJson(path: String, referer: String): String =
         withContext(dispatchers.io) {
             val response = transport.execute(xhrRequest(path, referer))
-            throwIfChallenge(path, response.body, response.header("cf-mitigated"))
-            // Session-scoped endpoints answer 500, not 401, when the cookie is missing or stale.
-            // "服务器错误" with a retry button would hide the one action that fixes it: signing in.
-            if (response.code == 500 && isSessionScoped(path)) {
-                throw SiteException(SiteError.LoginRequired)
-            }
-            if (!response.isSuccessful) throw SiteException(SiteError.Http(response.code))
-            throwIfNotJson(path, response.body)
+            response.checkApiAnswer(path)
             response.body
         }
 
@@ -132,10 +124,7 @@ class NodeSeekJsonClient(
                 transport.execute(
                     xhrRequest(path, referer, method = "POST", body = HttpBody.Empty, origin = true),
                 )
-            throwIfChallenge(path, response.body, response.header("cf-mitigated"))
-            // A page is no more an answer from the site than a challenge is, so the caller's
-            // status-versus-body contract never sees one.
-            throwIfNotJson(path, response.body)
+            response.checkApiAnswer(path, allowErrorBody = true)
             JsonPostResponse(code = response.code, body = response.body)
         }
 
@@ -145,12 +134,7 @@ class NodeSeekJsonClient(
                 transport.execute(
                     xhrRequest(path, referer, method = "POST", body = HttpBody.Text(body), origin = true),
                 )
-            throwIfChallenge(path, response.body, response.header("cf-mitigated"))
-            if (response.code == 401 || response.code == 403) {
-                throw SiteException(SiteError.LoginRequired)
-            }
-            if (!response.isSuccessful) throw SiteException(SiteError.Http(response.code))
-            throwIfNotJson(path, response.body)
+            response.checkApiAnswer(path)
             response.body
         }
 
@@ -173,10 +157,7 @@ class NodeSeekJsonClient(
                         extraHeaders = extraHeaders,
                     ),
                 )
-            // Still thrown, and still before the status: a challenge is not an answer from the
-            // site, so there is no site sentence for the caller to read.
-            throwIfChallenge(path, response.body, response.header("cf-mitigated"))
-            throwIfNotJson(path, response.body)
+            response.checkApiAnswer(path, allowErrorBody = true)
             JsonPostResponse(code = response.code, body = response.body)
         }
 
@@ -209,12 +190,7 @@ class NodeSeekJsonClient(
                         extraHeaders = headers,
                     ),
                 )
-            throwIfChallenge(path, response.body, response.header("cf-mitigated"))
-            if (response.code == 401 || response.code == 403) {
-                throw SiteException(SiteError.LoginRequired)
-            }
-            if (!response.isSuccessful) throw SiteException(SiteError.Http(response.code))
-            throwIfNotJson(path, response.body)
+            response.checkApiAnswer(path)
             response.body
         }
 
@@ -248,19 +224,6 @@ class NodeSeekJsonClient(
             },
             body = body,
         )
-
-    /** The endpoint families that only answer for a signed-in session — see the interface KDoc. */
-    private fun isSessionScoped(path: String): Boolean =
-        path.startsWith("/api/notification") ||
-            path.startsWith("/api/statistics") ||
-            // 管理记录 is public reading behind a private endpoint: signed out it answers 500 with
-            // `{"message":"USER NOT FOUND"}`, so without this the moderation log would offer a retry
-            // button for a state no retry clears.
-            path.startsWith("/api/admin") ||
-            // 用户搜索, same 500 and the same `USER NOT FOUND` body signed out (measured 2026-08-22).
-            // Narrower than the families above on purpose: `/api/account/getInfo` and the rest of
-            // that path answer signed-out readers, and only `find` refuses them.
-            path.startsWith("/api/account/find")
 
     companion object {
         const val PATH_CATEGORIES = "/api/content/list-categories"

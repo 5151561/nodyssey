@@ -1,7 +1,5 @@
 package io.github.nodyssey.core.html
 
-import io.github.plaza.core.net.CLOUDFLARE_CHALLENGE_MARKERS
-
 /**
  * Every CSS selector that depends on NodeSeek's markup. When the site changes its templates this
  * is the only file that should need editing — parsers must not inline selector strings.
@@ -125,36 +123,33 @@ object Selectors {
      * only in the bootstrap, so 联系方式 read every good response as a challenge until this line
      * existed. An interstitial is served *instead of* the site and so never carries the bootstrap.
      */
-    val USABLE_PAGE_MARKERS = listOf(
-        "id=\"nsk-body\"",
+    val CONTENT_MARKERS = listOf(
         "class=\"post-list\"",
         "class=\"nsk-post\"",
         "class=\"post-content\"",
         "class=\"comments\"",
+    )
+
+    val USABLE_PAGE_MARKERS = CONTENT_MARKERS + listOf(
+        "id=\"nsk-body\"",
         "id=\"temp-script\"",
     )
 
     /**
-     * The third entry is a board's refusal, not a post's, and it is JSON rather than a page: a
+     * The second entry is a board's refusal, not a post's, and it is JSON rather than a page: a
      * signed-out request for 内版 — a board whose threads are members-only — is answered
      * `400 {"success":false,"message":"Wrong category"}` (measured 2026-09-13, with and without the
      * `?sortBy=` the app sends). A slug that does not exist at all answers 404 with an empty body,
      * so the sentence is specific to "exists, and not for you", which for a reader is 需要登录.
      * Without it the board showed HTTP 400, which names nothing the reader can do.
      */
-    val LOGIN_REQUIRED_MARKERS = listOf("需要注册用户才能查看", "权限不足", "Wrong category")
+    val LOGIN_REQUIRED_MARKERS = listOf("需要注册用户才能查看", "Wrong category")
 
     /**
      * 阅读权限 refused: 「查看本帖需要Lv5，您的权限不足😑，请赚取🍗升级您的用户等级」.
      *
-     * Checked before [LOGIN_REQUIRED_MARKERS] — see [io.github.plaza.core.net.PageMarkers.levelRequired]
-     * — because that sentence contains 权限不足, which on its own sends a signed-in Lv3 reader to the
-     * sign-in page for a wall no login clears.
-     *
-     * That order costs signed-out readers nothing: the site checks the session before the rank, so a
-     * visitor with no account gets 需要注册用户才能查看 on the very same thread and never reaches this
-     * sentence — the account holder's own answer, and why the screen this produces offers no 登录
-     * button.
+     * 权限不足 alone does not establish that a session expired. Signed-out readers see
+     * 需要注册用户才能查看 before the site checks the level.
      *
      * Captured from `/post-841442-1` on 2026-08-09 through the account holder's browser, signed in
      * as Lv2, and the capture is `post-level-required.html`: the sentence is a single text node in
@@ -217,15 +212,6 @@ object Selectors {
      * nothing else this endpoint refuses with is worded 过短 or 太短.
      */
     val USER_SEARCH_TOO_SHORT_MARKERS = listOf("过短", "太短")
-
-    /**
-     * Cloudflare's markup, not NodeSeek's, so the list itself lives in `:core`.
-     *
-     * Re-exported under this name because the JSON callers below check a response body for an
-     * interstitial by hand, and they read better checking one file's worth of markers rather than
-     * reaching across modules for half of them.
-     */
-    val CLOUDFLARE_MARKERS = CLOUDFLARE_CHALLENGE_MARKERS
 
     /**
      * NodeSeek's own throttle sentence, served as a JSON body on an HTML route.

@@ -74,6 +74,7 @@ import io.github.nodyssey.data.composer.PostPermission
 import io.github.nodyssey.data.composer.UploadFailure
 import io.github.nodyssey.ui.common.SiteErrorState
 import io.github.nodyssey.ui.common.describedAsLoading
+import io.github.nodyssey.ui.common.shortMessage
 import io.github.nodyssey.ui.common.webViewUrl
 import io.github.nodyssey.ui.resources.Res
 import io.github.nodyssey.ui.resources.action_cancel
@@ -92,7 +93,6 @@ import io.github.nodyssey.ui.resources.composer_permission_private
 import io.github.nodyssey.ui.resources.composer_permission_public
 import io.github.nodyssey.ui.resources.composer_publish_challenge
 import io.github.nodyssey.ui.resources.composer_publish_failed
-import io.github.nodyssey.ui.resources.composer_publish_http
 import io.github.nodyssey.ui.resources.composer_publish_login_required
 import io.github.nodyssey.ui.resources.composer_publish_network_failed
 import io.github.nodyssey.ui.resources.composer_publish_unknown
@@ -945,8 +945,10 @@ private fun publishErrorMessage(error: SiteError, detail: String?): String {
 
         is SiteError.Cloudflare -> stringResource(Res.string.composer_publish_challenge)
 
+        SiteError.RateLimited -> error.shortMessage()
+
         is SiteError.Http -> {
-            val status = stringResource(Res.string.composer_publish_http, error.statusCode)
+            val status = error.shortMessage()
             detail?.takeIf { it.isNotBlank() && it != error.toString() }?.let { "$status：$it" } ?: status
         }
 

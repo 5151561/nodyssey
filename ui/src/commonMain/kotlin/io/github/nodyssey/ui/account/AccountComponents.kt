@@ -15,23 +15,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
+import io.github.nodyssey.ui.common.shortMessage
 import io.github.nodyssey.ui.common.siteErrorRecovery
 import io.github.nodyssey.ui.common.snackbarDuration
 import io.github.nodyssey.ui.postlist.toSiteError
 import io.github.nodyssey.ui.resources.Res
 import io.github.nodyssey.ui.resources.action_cancel
-import io.github.nodyssey.ui.resources.status_challenge_title
-import io.github.nodyssey.ui.resources.status_level_required_title
-import io.github.nodyssey.ui.resources.status_network_title
-import io.github.nodyssey.ui.resources.status_not_wired_title
-import io.github.nodyssey.ui.resources.status_private_post_title
-import io.github.nodyssey.ui.resources.status_query_too_short_title
-import io.github.nodyssey.ui.resources.status_rate_limited_title
-import io.github.nodyssey.ui.resources.status_session_stale_title
-import io.github.nodyssey.ui.resources.status_sign_in_title
-import io.github.nodyssey.ui.resources.status_unknown_title
-import io.github.nodyssey.ui.resources.status_unparsable_title
 import io.github.plaza.core.net.SiteError
+import io.github.plaza.core.net.SiteException
 import io.github.plaza.designsys.component.TonalTagShape
 import io.github.plaza.designsys.theme.LocalPlazaLayers
 import org.jetbrains.compose.resources.StringResource
@@ -55,13 +46,18 @@ sealed interface AccountMessage {
 }
 
 /** Turns a thrown load/save failure into something sayable. */
-fun Throwable.toAccountMessage(): AccountMessage = AccountMessage.Failure(toSiteError())
+fun Throwable.toAccountMessage(): AccountMessage {
+    if (this is SiteException && error is SiteError.Http) {
+        detail?.let { return AccountMessage.Detail(it) }
+    }
+    return AccountMessage.Failure(toSiteError())
+}
 
 @Composable
 internal fun accountMessageText(message: AccountMessage): String =
     when (message) {
         is AccountMessage.Info -> stringResource(message.textRes)
-        is AccountMessage.Failure -> stringResource(message.error.messageRes())
+        is AccountMessage.Failure -> message.error.shortMessage()
         is AccountMessage.Detail -> message.text
     }
 
@@ -101,35 +97,6 @@ internal fun AccountMessageSnackbar(
         if (result == SnackbarResult.ActionPerformed) action?.onClick?.invoke()
     }
 }
-
-@Composable
-private fun SiteError.messageRes(): StringResource =
-    when (this) {
-        is SiteError.Cloudflare -> Res.string.status_challenge_title
-
-        SiteError.LoginRequired -> Res.string.status_sign_in_title
-
-        SiteError.SessionUnrecognised -> Res.string.status_session_stale_title
-
-        // The level, where the page named one, is lost on purpose: this is a snackbar line, and no
-        // account setting is behind a reader level anyway.
-        is SiteError.LevelRequired -> Res.string.status_level_required_title
-
-        SiteError.PrivatePost -> Res.string.status_private_post_title
-
-        SiteError.Network -> Res.string.status_network_title
-
-        SiteError.Unparsable -> Res.string.status_unparsable_title
-
-        SiteError.NotWired -> Res.string.status_not_wired_title
-
-        SiteError.RateLimited -> Res.string.status_rate_limited_title
-
-        // Nothing on this screen searches; the branch exists because the `when` is exhaustive.
-        SiteError.QueryTooShort -> Res.string.status_query_too_short_title
-
-        is SiteError.Http, SiteError.Unknown -> Res.string.status_unknown_title
-    }
 
 /**
  * The Local / Remote storage badge d6 puts beside every preference row.

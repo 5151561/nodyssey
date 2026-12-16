@@ -104,7 +104,6 @@
     <string name="composer_publish_network_failed">網路逾時</string>
     <string name="composer_publish_login_required">登入狀態已失效</string>
     <string name="composer_publish_challenge">需要完成人機驗證</string>
-    <string name="composer_publish_http">伺服器回傳 HTTP %1$d</string>
     <string name="composer_publish_unknown">請稍後重試</string>
     <string name="composer_preview_empty">內文預覽會顯示在這裡</string>
     <string name="composer_just_now">剛剛</string>
@@ -753,7 +752,7 @@
     <string name="status_network_body">連不上 %1$s，檢查一下網路後再試一次。</string>
 
     <string name="status_challenge_title">需要確認一下你不是機器人</string>
-    <string name="status_challenge_body">%1$s 開啟了存取保護。在瀏覽器裡點一下驗證，馬上就能回來繼續逛。</string>
+    <string name="status_challenge_body">%1$s 要求完成 Cloudflare 驗證。請在應用程式內的瀏覽器中依提示操作。</string>
     <string name="status_challenge_footnote">驗證在應用程式內建瀏覽器中完成，通過後自動返回清單</string>
 
     <string name="status_sign_in_title">需要登入後檢視</string>
@@ -804,8 +803,9 @@
     <string name="status_unparsable_body">頁面結構和預期不一致，多半是站台改版了。先去網頁裡看看。</string>
 
     <string name="status_rate_limited_title">請求太頻繁了</string>
-    <string name="status_rate_limited_body">%1$s 的搜尋每 2 秒只接受一次請求。等一下再試就好，不用去網頁驗證。</string>
+    <string name="status_rate_limited_body">%1$s 暫時限制了請求頻率，請稍後再試。</string>
 
+    <string name="status_forbidden_title">存取遭拒（HTTP 403）</string>
     <string name="status_http_title">伺服器回傳了 HTTP %1$d</string>
     <string name="status_unknown_title">載入失敗</string>
     <string name="status_generic_body">再試一次，或者到網頁裡看看。</string>

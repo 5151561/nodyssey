@@ -9,6 +9,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 /**
@@ -114,6 +115,52 @@ class NodeSeekJsonClientTest {
         )
 
         assertTrue(error.error is SiteError.Cloudflare)
+    }
+
+    @Test
+    fun `a message about Cloudflare does not interrupt the inbox`() = runTest {
+        val body = """{"text":"Just a moment... window._cf_chl_opt"}"""
+        assertEquals(body, client(httpResponse(body)).getJson(NodeSeekJsonClient.messageListPath()))
+    }
+
+    @Test
+    fun `only a session refusal on a session endpoint prompts login on 500`() = runTest {
+        val refused = httpResponse("""{"message":"USER NOT FOUND"}""", code = 500)
+        val api = client(refused, httpResponse("<html>gateway</html>", code = 500), refused)
+        val inbox = NodeSeekJsonClient.messageListPath()
+        assertEquals(SiteError.LoginRequired, assertFailsWith<SiteException> { api.getJson(inbox) }.error)
+        assertEquals(SiteError.Http(500), assertFailsWith<SiteException> { api.getJson(inbox) }.error)
+        assertEquals(SiteError.Http(500), assertFailsWith<SiteException> { api.getJson(PATH) }.error)
+    }
+
+    @Test
+    fun `a refusal preserves its reason and status on a normal write`() = runTest {
+        val api = client(httpResponse("""{"message":"permission denied"}""", code = 403))
+        val failure = assertFailsWith<SiteException> { api.postJson(PATH, body = "{}") }
+        assertEquals(SiteError.Http(403), failure.error)
+        assertEquals("permission denied", failure.detail)
+    }
+
+    @Test
+    fun `body-aware writes keep business refusals and report gateway statuses`() = runTest {
+        val reason = """{"success":false,"message":"already checked in"}"""
+        val api = client(
+            httpResponse(reason, code = 500),
+            httpResponse("<html>Forbidden</html>", code = 403),
+            httpResponse("<html>busy</html>", code = 503),
+        )
+        assertEquals(reason, api.postJson(NodeSeekJsonClient.attendancePath("true")).body)
+        val forbidden = assertFailsWith<SiteException> { api.sendJson("POST", PATH, "{}") }
+        assertEquals(SiteError.Http(403), forbidden.error)
+        assertEquals(SiteError.Http(503), assertFailsWith<SiteException> { api.postJson(PATH) }.error)
+    }
+
+    @Test
+    fun `rate limits only offer verification when explicitly challenged`() = runTest {
+        val limited = httpResponse("slow down", code = 429)
+        assertEquals(SiteError.RateLimited, errorFrom(limited).error)
+        val challenge = limited.copy(headers = mapOf("cf-mitigated" to "challenge"))
+        assertTrue(errorFrom(challenge).error is SiteError.Cloudflare)
     }
 
     private suspend fun errorFrom(answer: io.github.plaza.core.net.HttpResponse): SiteException =

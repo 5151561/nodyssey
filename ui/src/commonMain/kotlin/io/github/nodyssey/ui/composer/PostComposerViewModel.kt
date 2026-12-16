@@ -348,7 +348,7 @@ class PostComposerViewModel(
                     it.copy(
                         isPublishing = false,
                         publishError = (throwable as? SiteException)?.error ?: SiteError.Unknown,
-                        publishErrorDetail = throwable.message,
+                        publishErrorDetail = if (throwable is SiteException) throwable.detail else throwable.message,
                     )
                 }
             }

@@ -102,6 +102,8 @@ data class PageMarkers(
      * suspicion. See [CLOUDFLARE_CHALLENGE_MARKERS] for the page that had no content to win with.
      */
     val usablePage: List<String>,
+    /** User-authored content can quote any refusal sentence. A page shell alone cannot prove access. */
+    val content: List<String> = emptyList(),
     /** The site's own wording for "this needs an account". */
     val loginRequired: List<String>,
     /**

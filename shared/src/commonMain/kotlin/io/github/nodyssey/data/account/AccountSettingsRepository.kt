@@ -312,7 +312,7 @@ class NetworkAccountSettingsRepository(
                 path = NodeSeekJsonClient.PATH_ACCOUNT_UNBIND_TELEGRAM,
                 referer = SETTINGS_REFERER,
             )
-        if (response.code == HTTP_UNAUTHORIZED || response.code == HTTP_FORBIDDEN) {
+        if (response.code == HTTP_UNAUTHORIZED) {
             throw SiteException(SiteError.LoginRequired)
         }
         // Body first: a refusal arrives as JSON carrying the sentence to show, whatever the status.
@@ -499,6 +499,5 @@ class NetworkAccountSettingsRepository(
         val SETTINGS_REFERER get() = NodeSeekSite.BASE_URL + SETTINGS_PATH
         const val REMOTE_HOLIDAY_THEME_KEY = "enable_festivous_style"
         const val HTTP_UNAUTHORIZED = 401
-        const val HTTP_FORBIDDEN = 403
     }
 }
