@@ -71,19 +71,19 @@ val PlazaTypography =
  * (`titleLarge`), button and chip labels (`labelLarge`), and the display and headline roles. Those
  * sit in fixed heights, and a reading preference is not a request to redraw the furniture.
  */
-fun plazaTypography(fontScale: Float): Typography {
+fun plazaTypography(fontScale: Float, base: Typography = PlazaTypography): Typography {
     val scale = fontScale.coerceIn(MIN_TYPE_SCALE, MAX_TYPE_SCALE)
     fun TextStyle.scaled() = copy(fontSize = fontSize * scale, lineHeight = lineHeight * scale)
-    return PlazaTypography.copy(
+    return base.copy(
         // List row and section titles.
-        titleMedium = PlazaTypography.titleMedium.scaled(),
-        titleSmall = PlazaTypography.titleSmall.scaled(),
-        bodyLarge = PlazaTypography.bodyLarge.scaled(),
-        bodyMedium = PlazaTypography.bodyMedium.scaled(),
-        bodySmall = PlazaTypography.bodySmall.scaled(),
+        titleMedium = base.titleMedium.scaled(),
+        titleSmall = base.titleSmall.scaled(),
+        bodyLarge = base.bodyLarge.scaled(),
+        bodyMedium = base.bodyMedium.scaled(),
+        bodySmall = base.bodySmall.scaled(),
         // The meta lines under those titles: authors, counts, timestamps.
-        labelMedium = PlazaTypography.labelMedium.scaled(),
-        labelSmall = PlazaTypography.labelSmall.scaled(),
+        labelMedium = base.labelMedium.scaled(),
+        labelSmall = base.labelSmall.scaled(),
     )
 }
 

@@ -7,6 +7,8 @@ import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.LocalTonalElevationEnabled
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MotionScheme
+import androidx.compose.material3.Shapes
+import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
@@ -110,6 +112,8 @@ fun PlazaTheme(
      * have to pass both.
      */
     einkMode: Boolean = false,
+    typography: Typography = PlazaTypography,
+    shapes: Shapes = PlazaShapes,
     content: @Composable () -> Unit,
 ) {
     // Asked for only when it could win: 角色预设 beats it, and building a scheme that is about to be
@@ -171,8 +175,8 @@ fun PlazaTheme(
             if (reducedMotion || einkMode) SnapMotionScheme else MotionScheme.expressive(),
             // Remembered rather than rebuilt: the scale only moves when the reading-size setting
             // does, and each call copies three TextStyles.
-            typography = remember(fontScale) { plazaTypography(fontScale) },
-            shapes = PlazaShapes,
+            typography = remember(fontScale, typography) { plazaTypography(fontScale, typography) },
+            shapes = shapes,
             content = content,
         )
     }

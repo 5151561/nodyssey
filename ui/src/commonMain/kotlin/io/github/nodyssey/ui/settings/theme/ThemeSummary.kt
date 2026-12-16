@@ -38,6 +38,8 @@ import org.jetbrains.compose.resources.stringResource
  */
 @Composable
 fun themeSummary(settings: UserSettings): String {
+    val pack = stringResource(ThemePacks[settings.themePack].name)
+    if (!settings.usesPersonalPalette) return pack
     val colour =
         when (settings.colorSource) {
             ColorSource.PRESET -> stringResource(presetById(settings.presetId).label)
@@ -51,8 +53,8 @@ fun themeSummary(settings: UserSettings): String {
                     ?.takeIf { it.isNotBlank() }
                     ?: Color(settings.seedColor).toHexString()
         }
-    if (activeCharacterPalette(settings) != null) return colour
-    return colour + " · " + stringResource(paletteStyleLabel(settings.paletteStyle))
+    if (activeCharacterPalette(settings) != null) return "$pack · $colour"
+    return "$pack · $colour · " + stringResource(paletteStyleLabel(settings.paletteStyle))
 }
 
 /** The five 色彩风格 in the order the picker offers them. */

@@ -32,7 +32,6 @@ import io.github.nodyssey.ui.resources.settings_theme_preview_primary
 import io.github.nodyssey.ui.resources.settings_theme_preview_secondary
 import io.github.nodyssey.ui.resources.settings_theme_preview_tag
 import io.github.nodyssey.ui.resources.settings_theme_preview_title
-import io.github.plaza.designsys.component.LayerCardShape
 import io.github.plaza.designsys.component.TonalTagShape
 import io.github.plaza.designsys.theme.LocalPlazaLayers
 import io.github.plaza.designsys.theme.Spacing
@@ -62,7 +61,7 @@ import org.jetbrains.compose.resources.stringResource
 internal fun ThemePreviewCard(modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
     val layers = LocalPlazaLayers.current
-    val shape = LayerCardShape
+    val shape = MaterialTheme.shapes.large
     // A card like every card in the feed, on the page like they are: it is drawn the way the home
     // list draws one, so it takes the same white, the same shadow and, on 墨水屏, the same rule.
     Surface(

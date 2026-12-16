@@ -76,6 +76,11 @@ class SettingsRepository(
                 paletteStyle = preferences[KEY_PALETTE_STYLE]
                     ?.let { runCatching { PaletteStyle.valueOf(it) }.getOrNull() }
                     ?: PaletteStyle.SOFT,
+                homePostLayout = HomePostLayout.fromId(preferences[KEY_HOME_POST_LAYOUT]),
+                themePack = ThemePackId.fromId(preferences[KEY_THEME_PACK]),
+                personalPalette = preferences[KEY_PERSONAL_PALETTE],
+                themeAppearance = ThemeAppearance.fromId(preferences[KEY_THEME_APPEARANCE]),
+                settingsGroupStyle = SettingsGroupStyle.fromId(preferences[KEY_SETTINGS_GROUP_STYLE]),
                 savedThemes = decodeSavedThemes(preferences[KEY_SAVED_THEMES]),
                 fontScale = preferences[KEY_FONT_SCALE] ?: 1f,
                 oneHandMode = preferences[KEY_ONE_HAND_MODE] ?: true,
@@ -158,7 +163,30 @@ class SettingsRepository(
      */
     suspend fun setAppLanguage(language: AppLanguage) = edit { it[KEY_APP_LANGUAGE] = language.name }
 
-    suspend fun setColorSource(source: ColorSource) = edit { it[KEY_COLOR_SOURCE] = source.name }
+    suspend fun setColorSource(source: ColorSource) = edit {
+        it[KEY_COLOR_SOURCE] = source.name
+        it[KEY_PERSONAL_PALETTE] = true
+    }
+
+    // Change the colour and its source in one edit so the root cannot draw an intermediate palette.
+    suspend fun selectPresetColor(id: String) = edit {
+        it[KEY_PRESET_ID] = id
+        it[KEY_COLOR_SOURCE] = ColorSource.PRESET.name
+        it[KEY_PERSONAL_PALETTE] = true
+    }
+
+    suspend fun selectCustomSeed(argb: Int) = edit {
+        it[KEY_SEED_COLOR] = argb
+        it[KEY_COLOR_SOURCE] = ColorSource.CUSTOM.name
+        it[KEY_PERSONAL_PALETTE] = true
+    }
+
+    suspend fun selectWallpaperSeed(argb: Int) = edit {
+        it[KEY_WALLPAPER_SEED] = argb
+        it[KEY_WALLPAPER_SYSTEM_PALETTE] = false
+        it[KEY_COLOR_SOURCE] = ColorSource.WALLPAPER.name
+        it[KEY_PERSONAL_PALETTE] = true
+    }
 
     /*
      * One stored answer per source, rather than one shared between them.
@@ -196,6 +224,25 @@ class SettingsRepository(
     /** 壁纸变化时自动更新 — re-read the wallpaper on the next launch rather than keeping this seed. */
     suspend fun setWallpaperAutoUpdate(enabled: Boolean) =
         edit { it[KEY_WALLPAPER_AUTO_UPDATE] = enabled }
+
+    suspend fun applyThemePack(pack: ThemePackId, keepPersonalPalette: Boolean) = edit {
+        it[KEY_THEME_PACK] = pack.id
+        it.remove(KEY_THEME_APPEARANCE)
+        it.remove(KEY_HOME_POST_LAYOUT)
+        it.remove(KEY_SETTINGS_GROUP_STYLE)
+        if (!keepPersonalPalette) it[KEY_PERSONAL_PALETTE] = false
+    }
+
+    suspend fun setPersonalPalette(enabled: Boolean) = edit { it[KEY_PERSONAL_PALETTE] = enabled }
+
+    suspend fun setThemeAppearance(appearance: ThemeAppearance?) =
+        edit { if (appearance == null) it.remove(KEY_THEME_APPEARANCE) else it[KEY_THEME_APPEARANCE] = appearance.id }
+
+    suspend fun setHomePostLayout(layout: HomePostLayout?) =
+        edit { if (layout == null) it.remove(KEY_HOME_POST_LAYOUT) else it[KEY_HOME_POST_LAYOUT] = layout.id }
+
+    suspend fun setSettingsGroupStyle(style: SettingsGroupStyle?) =
+        edit { if (style == null) it.remove(KEY_SETTINGS_GROUP_STYLE) else it[KEY_SETTINGS_GROUP_STYLE] = style.id }
 
     /** 色彩风格 — how far the generated scheme travels from whichever seed is in force. */
     suspend fun setPaletteStyle(style: PaletteStyle) = edit { it[KEY_PALETTE_STYLE] = style.name }
@@ -617,6 +664,11 @@ class SettingsRepository(
         private val KEY_WALLPAPER_SEED = intPreferencesKey("wallpaper_seed")
         private val KEY_WALLPAPER_SYSTEM_PALETTE = booleanPreferencesKey("wallpaper_system_palette")
         private val KEY_WALLPAPER_AUTO_UPDATE = booleanPreferencesKey("wallpaper_auto_update")
+        private val KEY_THEME_PACK = stringPreferencesKey("theme_pack")
+        private val KEY_PERSONAL_PALETTE = booleanPreferencesKey("theme_personal_palette")
+        private val KEY_THEME_APPEARANCE = stringPreferencesKey("theme_appearance")
+        private val KEY_SETTINGS_GROUP_STYLE = stringPreferencesKey("theme_settings_group")
+        private val KEY_HOME_POST_LAYOUT = stringPreferencesKey("home_post_layout")
         private val KEY_PALETTE_STYLE = stringPreferencesKey("palette_style")
         private val KEY_SAVED_THEMES = stringPreferencesKey("saved_themes")
 
@@ -963,7 +1015,20 @@ data class UserSettings(
      * 通知 is where the blank is most often taken for a layout bug, so it is where the note sits.
      */
     val oneHandTipDismissed: Boolean = false,
-)
+    val homePostLayout: HomePostLayout? = null,
+    val themePack: ThemePackId = ThemePackId.PLAZA,
+    // Null is a pre-pack store; use its existing colour choice if it differs from factory settings.
+    val personalPalette: Boolean? = null,
+    val themeAppearance: ThemeAppearance? = null,
+    val settingsGroupStyle: SettingsGroupStyle? = null,
+) {
+    val usesPersonalPalette: Boolean
+        get() = personalPalette ?: (
+            colorSource != ColorSource.PRESET ||
+                presetId != SettingsRepository.DEFAULT_PRESET_ID ||
+                paletteStyle != PaletteStyle.SOFT
+            )
+}
 
 /**
  * How 设置 · 主题 decides light or dark. [SYSTEM] is the default, and the only automatic one: the
@@ -971,6 +1036,17 @@ data class UserSettings(
  * reads as [SYSTEM] again, which is what that setting was asking for anyway.
  */
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
+
+/** A component preference, independent of the palette source and its saved colours. */
+enum class HomePostLayout(val id: String) {
+    CARD("card"),
+    COMPACT("compact"),
+    ;
+
+    companion object {
+        fun fromId(id: String?): HomePostLayout? = entries.firstOrNull { it.id == id }
+    }
+}
 
 /**
  * Where the seed comes from: one of the six presets, the system wallpaper (API 31+), or a colour the

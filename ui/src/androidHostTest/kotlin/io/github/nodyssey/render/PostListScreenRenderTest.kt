@@ -15,11 +15,15 @@ import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import io.github.nodyssey.data.Board
 import io.github.nodyssey.data.FeedPost
+import io.github.nodyssey.data.settings.HomePostLayout
+import io.github.nodyssey.data.settings.ThemePackId
+import io.github.nodyssey.data.settings.UserSettings
 import io.github.nodyssey.model.PostSummary
 import io.github.nodyssey.ui.postlist.HomeFeedStates
 import io.github.nodyssey.ui.postlist.PostListScreen
 import io.github.nodyssey.ui.postlist.PostListUiState
-import io.github.plaza.designsys.theme.PlazaTheme
+import io.github.nodyssey.ui.settings.theme.NodysseyTheme
+import io.github.nodyssey.ui.settings.theme.resolveNodysseyTheme
 import kotlinx.coroutines.flow.flowOf
 import org.junit.Before
 import org.junit.Rule
@@ -47,8 +51,12 @@ class PostListScreenRenderTest {
     fun onlyWhenRendering() = assumeRendering()
 
     @Composable
-    private fun Screen(darkTheme: Boolean) {
-        PlazaTheme(darkTheme = darkTheme) {
+    private fun Screen(darkTheme: Boolean, settings: UserSettings = UserSettings()) {
+        NodysseyTheme(
+            theme = resolveNodysseyTheme(settings, systemDark = darkTheme, systemReduceMotion = false),
+            fontScale = settings.fontScale,
+            oneHandMode = settings.oneHandMode,
+        ) {
             val feed =
                 remember {
                     flowOf(
@@ -84,10 +92,38 @@ class PostListScreenRenderTest {
     }
 
     @Test
+    fun `the compact feed in light`() {
+        composeRule.setContent {
+            Screen(darkTheme = false, settings = UserSettings(homePostLayout = HomePostLayout.COMPACT))
+        }
+        composeRule.onRoot().captureRender("post-list-compact-light")
+    }
+
+    @Test
     fun `the feed in dark`() {
         composeRule.setContent { Screen(darkTheme = true) }
 
         composeRule.onRoot().captureRender("post-list-dark")
+    }
+
+    @Test
+    fun `night harbor feed in light`() {
+        composeRule.setContent { Screen(darkTheme = false, settings = UserSettings(themePack = ThemePackId.NIGHT_HARBOR)) }
+        composeRule.onRoot().captureRender("post-list-night-harbor-light")
+    }
+
+    @Test
+    fun `night harbor feed in dark`() {
+        composeRule.setContent { Screen(darkTheme = true, settings = UserSettings(themePack = ThemePackId.NIGHT_HARBOR)) }
+        composeRule.onRoot().captureRender("post-list-night-harbor-dark")
+    }
+
+    @Test
+    fun `night harbor feed with large text in dark`() {
+        composeRule.setContent {
+            Screen(darkTheme = true, settings = UserSettings(themePack = ThemePackId.NIGHT_HARBOR, fontScale = 1.5f))
+        }
+        composeRule.onRoot().captureRender("post-list-night-harbor-large-dark")
     }
 
     /** The two menus of the header, open over the feed; each marks its current entry. */

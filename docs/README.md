@@ -6,6 +6,7 @@
 |---|---|---|
 | [`implementation-status.md`](implementation-status.md) | Android 功能与 WebView 边界 | 2026-08-25 快照，后续变化见更新日志 |
 | [`architecture.md`](architecture.md) | SSOT/UDF、依赖、线程、会话与安全约定 | 是，工程约束 |
+| [`theming.md`](theming.md) | 多主题预设、独立覆写和扩展边界 | 是，维护参考 |
 | [`compose-styles-api.md`](compose-styles-api.md) | Compose Styles API 为什么没接进 `:designsys` | 是，评估结论（随 foundation 版本失效） |
 | [跨平台维护说明](kmp-migration-plan.md) | 共享边界、平台差异、验证范围与历史记录 | 是，维护参考 |
 | [`design-implementation.md`](design-implementation.md) | 已核对画板到 Compose/Repository 的映射 | 是，设计交付对照 |

@@ -18,6 +18,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -31,6 +32,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import io.github.nodyssey.data.settings.SettingsGroupStyle
 import io.github.nodyssey.ui.common.MediumButton
 import io.github.nodyssey.ui.common.MediumButtonStyle
 import io.github.nodyssey.ui.common.SelectableMenuItem
@@ -42,6 +44,8 @@ import io.github.plaza.designsys.component.PlazaFieldDefaults
 import io.github.plaza.designsys.component.groupedRowTitleStyle
 import io.github.plaza.designsys.theme.Spacing
 
+internal val LocalSettingsGroupStyle = compositionLocalOf { SettingsGroupStyle.CARDS }
+
 /**
  * One group: a single [GroupCard] around whatever it holds. Rows, but also the blocks that are not
  * rows — 主题's source picker and preset grid, 网络自检's report lines — which have no card of their own.
@@ -51,7 +55,11 @@ internal fun SettingsGroup(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    GroupCard(modifier = modifier, content = content)
+    GroupCard(
+        modifier = modifier,
+        divided = LocalSettingsGroupStyle.current == SettingsGroupStyle.DIVIDED,
+        content = content,
+    )
 }
 
 /** What a settings page scrolls inside: the 12dp card gutter the rest of the layer system uses. */
@@ -131,12 +139,14 @@ internal fun <T> SettingsMenuRow(
     last: Boolean = false,
     enabled: Boolean = true,
     menuIcon: ImageVector = Icons.Default.ArrowDropDown,
+    first: Boolean = false,
 ) {
     var expanded by remember { mutableStateOf(false) }
     GroupedRow(
         icon = icon,
         title = title,
         subtitle = subtitle,
+        first = first,
         last = last,
         enabled = enabled,
         onClick = { expanded = true },

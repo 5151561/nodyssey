@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemColors
@@ -36,6 +37,7 @@ import androidx.compose.ui.geometry.translate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -122,7 +124,8 @@ fun GroupedListItem(
     val headline: @Composable () -> Unit = {
         Box(Modifier.onPlaced { textStart.headlinePlaced(it, rtl) }) { headlineContent() }
     }
-    val shape = groupShape(first, last)
+    val frame = LocalGroupFrame.current
+    val shape = if (frame == GroupFrame.DIVIDED) RectangleShape else groupShape(first, last)
     val shapes =
         ListItemDefaults.shapes(
             shape = shape,
@@ -139,7 +142,7 @@ fun GroupedListItem(
                 layers = layers,
                 first = first,
                 last = last,
-                drawCard = !LocalInGroupCard.current,
+                drawCard = frame == GroupFrame.SLICED,
                 dividerStart = { dividerInset?.toPx() ?: textStart.px.takeUnless { it.isNaN() } ?: GroupDividerInset.toPx() },
             )
     // A row's second line at 12/16, a step under its title, as every 轻盈层叠 artboard draws it.
@@ -269,18 +272,27 @@ val GroupDividerInset = 16.dp
 @Composable
 fun GroupCard(
     modifier: Modifier = Modifier,
+    divided: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    // Keep one composition branch so a renderer switch does not discard settings content state.
     LayerCard(
         modifier = modifier.fillMaxWidth(),
+        shape = if (divided) RectangleShape else MaterialTheme.shapes.large,
         contentPadding = PaddingValues(0.dp),
         verticalArrangement = Arrangement.Top,
+        flat = divided,
     ) {
-        CompositionLocalProvider(LocalInGroupCard provides true) { content() }
+        CompositionLocalProvider(LocalGroupFrame provides if (divided) GroupFrame.DIVIDED else GroupFrame.CARD) {
+            content()
+        }
+        if (divided) HorizontalDivider(color = LocalPlazaLayers.current.divider)
     }
 }
 
-private val LocalInGroupCard = staticCompositionLocalOf { false }
+private enum class GroupFrame { SLICED, CARD, DIVIDED }
+
+private val LocalGroupFrame = staticCompositionLocalOf { GroupFrame.SLICED }
 
 /**
  * Where a row's headline starts, from the row's start edge — written when the headline is placed,

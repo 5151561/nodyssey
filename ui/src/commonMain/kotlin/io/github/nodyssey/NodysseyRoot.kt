@@ -1,6 +1,5 @@
 package io.github.nodyssey
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
@@ -12,19 +11,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import io.github.nodyssey.data.settings.ColorSource
-import io.github.nodyssey.data.settings.ThemeMode
 import io.github.nodyssey.data.settings.UserSettings
 import io.github.nodyssey.di.AppContainer
 import io.github.nodyssey.ui.common.LocalAppName
 import io.github.nodyssey.ui.common.ProvideUserNotes
 import io.github.nodyssey.ui.common.SystemBarsMatchTheme
 import io.github.nodyssey.ui.common.rememberBrowserLinks
-import io.github.nodyssey.ui.common.rememberReducedMotionEnabled
 import io.github.nodyssey.ui.compare.LocalReportCompareBasket
 import io.github.nodyssey.ui.compare.rememberReportCompareBasket
 import io.github.nodyssey.ui.composer.LocalImageHostRepositoryProvider
@@ -35,15 +30,13 @@ import io.github.nodyssey.ui.settings.ApplyAppLanguage
 import io.github.nodyssey.ui.settings.ProvideAppLanguage
 import io.github.nodyssey.ui.settings.rememberAppLinkHandlingEnabled
 import io.github.nodyssey.ui.settings.rememberAppLinkSettingsLauncher
-import io.github.nodyssey.ui.settings.theme.activeCharacterPalette
-import io.github.nodyssey.ui.settings.theme.rememberActiveSeed
-import io.github.nodyssey.ui.settings.theme.toPlaza
+import io.github.nodyssey.ui.settings.theme.NodysseyTheme
+import io.github.nodyssey.ui.settings.theme.rememberResolvedNodysseyTheme
 import io.github.nodyssey.ui.sticker.LocalStickerLibraryProvider
 import io.github.plaza.designsys.component.LocalLinkPrefetcher
 import io.github.plaza.designsys.richtext.DismissTextSelectionOnTap
 import io.github.plaza.designsys.richtext.LocalStickerSizing
 import io.github.plaza.designsys.richtext.StickerSizing
-import io.github.plaza.designsys.theme.PlazaTheme
 import kotlinx.coroutines.launch
 
 /**
@@ -147,21 +140,8 @@ internal fun NodysseyChrome(
     // nothing here recreates anything.
     ApplyAppLanguage(storedSettings?.appLanguage)
 
-    val darkTheme = when {
-        // 墨水屏模式 decides this rather than 明暗, and it decides it here rather than inside the theme
-        // so that all four readers of the answer agree: the scheme, `LocalPlazaDarkTheme` (the Custom
-        // Tab toolbar), `SystemBarsMatchTheme` (the status bar icons) and the site's own colour-scheme
-        // cookie below. White on black leaves the heavier ghost on a reflective panel and saves
-        // nothing, so an e-ink reader gets paper. 明暗 is greyed out on the settings screen while this
-        // is on rather than left as a control that no longer moves anything.
-        settings.einkMode -> false
-
-        else -> when (settings.themeMode) {
-            ThemeMode.SYSTEM -> isSystemInDarkTheme()
-            ThemeMode.LIGHT -> false
-            ThemeMode.DARK -> true
-        }
-    }
+    val theme = rememberResolvedNodysseyTheme(settings)
+    val darkTheme = theme.dark
 
     // The site's own light/dark cookie, written into the jar every request and the in-app browser
     // share. It is here because this is the line that resolved 跟随系统 into an answer — and it is
@@ -178,29 +158,12 @@ internal fun NodysseyChrome(
     // and flash the device's language on every cold start — the same reason `ApplyAppLanguage`
     // above takes the nullable.
     ProvideAppLanguage(storedSettings?.appLanguage) {
-        PlazaTheme(
-            darkTheme = darkTheme,
-            // The three sources differ only in where the seed came from; 动态取色 is the one that can
-            // also skip the generator and take the OS's palette whole.
-            seedColor = Color(rememberActiveSeed(settings)),
-            paletteStyle = settings.paletteStyle.toPlaza(),
-            // 角色预设 is the one answer that is not a seed at all: five whole schemes written by hand,
-            // which is why they win over both of the lines above.
-            characterPalette = activeCharacterPalette(settings),
-            useSystemPalette =
-            settings.colorSource == ColorSource.WALLPAPER && settings.wallpaperSystemPalette,
+        NodysseyTheme(
+            theme = theme,
             fontScale = settings.fontScale,
-            // 单手模式 reaches the twenty-odd screens that carry a `OneHandTopAppBar` through a
-            // composition local, so none of them has to be told about the setting.
             oneHandMode = settings.oneHandMode,
-            // Two questions with one answer. The OS's remove-animations setting is not an in-app
-            // one — whoever asked the system for no motion asked every app — and 墨水屏模式 is not an
-            // accessibility setting, but on electronic paper every frame is a physical refresh, so
-            // both want the same snapped motion scheme.
-            reducedMotion = rememberReducedMotionEnabled() || settings.einkMode,
-            einkMode = settings.einkMode,
         ) {
-            // Inside the theme on purpose: the system bar icons follow the answer PlazaTheme was just
+            // Inside the theme on purpose: the system bar icons follow the answer NodysseyTheme was just
             // given, not the OS's night mode — the same rule the Custom Tab colours already follow.
             SystemBarsMatchTheme(darkTheme)
             // Every link that leaves the app goes through LocalUriHandler — the explicit `openUri` calls

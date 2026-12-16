@@ -90,6 +90,7 @@ import io.github.nodyssey.core.Site
 import io.github.nodyssey.data.Board
 import io.github.nodyssey.data.FeedPost
 import io.github.nodyssey.data.OfflineFirstPostRepository
+import io.github.nodyssey.data.settings.HomePostLayout
 import io.github.nodyssey.model.FeedSort
 import io.github.nodyssey.model.PostSummary
 import io.github.nodyssey.ui.common.BoardTag
@@ -140,7 +141,6 @@ import io.github.nodyssey.ui.settings.siteSwitchRestartsApp
 import io.github.plaza.core.TimeFormat
 import io.github.plaza.designsys.component.AppendSpinner
 import io.github.plaza.designsys.component.AvatarShape
-import io.github.plaza.designsys.component.LayerCard
 import io.github.plaza.designsys.component.LayerCardGap
 import io.github.plaza.designsys.component.LayerPageGutter
 import io.github.plaza.designsys.component.MetaStat
@@ -802,6 +802,7 @@ private fun BoardFeed(
                                         post = post,
                                         onClick = { onPostClick(post) },
                                         sharedWithThread = post.summary.postId == transitionPostId,
+                                        layout = LocalHomePostLayout.current,
                                     )
                             }
                         }
@@ -1276,6 +1277,7 @@ internal fun PostRow(
      * moment is a state the shared-element machinery has no answer for.
      */
     sharedWithThread: Boolean = false,
+    layout: HomePostLayout = HomePostLayout.CARD,
 ) {
     val summary = post.summary
     if (summary.isPinned) {
@@ -1284,22 +1286,19 @@ internal fun PostRow(
     }
     val labelSmall = MaterialTheme.typography.labelSmall
     val authorStyle = remember(labelSmall) { labelSmall.copy(fontWeight = FontWeight.SemiBold) }
-    LayerCard(
+    PostFrame(
+        layout = layout,
+        modifier = modifier,
         onClick = onClick,
-        modifier = modifier.fillMaxWidth(),
-        contentPadding = PostCardPadding,
-        verticalArrangement = Arrangement.spacedBy(PostCardLineGap),
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
+        avatar = {
             UserAvatar(
                 url = summary.avatarUrl,
                 name = summary.authorName,
                 size = CardAvatarSize,
                 modifier = Modifier.thenIf(sharedWithThread) { Modifier.sharedThreadAvatar(summary.postId) },
             )
+        },
+        byline = {
             // Its own row taking all the room the badges leave, so a long name gives way before the
             // board tag does and the badges stay against the end.
             Row(
@@ -1325,32 +1324,36 @@ internal fun PostRow(
                 )
             }
             PostBadges(summary, showAward = showAwardBadge)
-        }
-        Text(
-            text = summary.title,
-            style = postCardTitleStyle(),
-            color = if (post.isRead) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.thenIf(sharedWithThread) { Modifier.sharedThreadTitle(summary.postId) },
-        )
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            PostReplyStat(post)
-            // All the room between the counts, so the name is cut only when it has to be.
-            LastReply(summary, Modifier.weight(1f))
-            summary.viewCount?.let {
-                MetaStat(
-                    icon = PlazaIcons.Visibility,
-                    value = compactCount(it),
-                    contentDescription = stringResource(Res.string.post_view_count, it),
-                )
+        },
+        title = {
+            Text(
+                text = summary.title,
+                style = postCardTitleStyle(),
+                color = if (post.isRead) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.thenIf(sharedWithThread) { Modifier.sharedThreadTitle(summary.postId) },
+            )
+        },
+        stats = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                PostReplyStat(post)
+                // All the room between the counts, so the name is cut only when it has to be.
+                LastReply(summary, Modifier.weight(1f))
+                summary.viewCount?.let {
+                    MetaStat(
+                        icon = PlazaIcons.Visibility,
+                        value = compactCount(it),
+                        contentDescription = stringResource(Res.string.post_view_count, it),
+                    )
+                }
             }
-        }
-    }
+        },
+    )
 }
 
 /** Who answered last and when, as the site's list says it — the time alone on a row cached before v15. */
@@ -1387,12 +1390,6 @@ private fun LastReply(
         MetaStat(icon = PlazaIcons.Schedule, value = shown, contentDescription = null)
     }
 }
-
-/** The card's inset: 14dp at the sides and a little less below than above, where the counts sit low. */
-private val PostCardPadding = PaddingValues(start = 14.dp, end = 14.dp, top = Spacing.md, bottom = 10.dp)
-
-/** Between the card's three lines. */
-private val PostCardLineGap = 6.dp
 
 /**
  * A pinned notice: one line on a tonal strip, above the cards rather than among them.
@@ -1494,34 +1491,32 @@ internal fun FeedRowPlaceholder(
     titleFraction: Float = 0.82f,
     metaFraction: Float = 0.48f,
 ) {
-    LayerCard(
-        modifier = Modifier.fillMaxWidth(),
-        contentPadding = PostCardPadding,
-        verticalArrangement = Arrangement.spacedBy(PostCardLineGap),
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
+    PostFrame(
+        layout = LocalHomePostLayout.current,
+        avatar = {
             Box(
                 Modifier
                     .size(CardAvatarSize)
                     .clip(AvatarShape)
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh),
             )
-            SkeletonBar(fraction = metaFraction, height = 11.dp)
-        }
-        // Each bar centred in a line of the title's own height, so the card stands exactly as tall as
-        // the two-line card that replaces it.
-        val titleLine = with(LocalDensity.current) { postCardTitleStyle().lineHeight.toDp() }
-        Box(Modifier.height(titleLine), contentAlignment = Alignment.CenterStart) {
-            SkeletonBar(fraction = 1f, height = 15.dp)
-        }
-        Box(Modifier.height(titleLine), contentAlignment = Alignment.CenterStart) {
-            SkeletonBar(fraction = titleFraction, height = 15.dp)
-        }
-        SkeletonBar(fraction = 0.5f, height = 12.dp, modifier = Modifier.padding(vertical = 2.dp))
-    }
+        },
+        byline = { SkeletonBar(fraction = metaFraction, height = 11.dp) },
+        title = {
+            // Each bar centred in a line of the title's own height, so the card stands exactly as tall as
+            // the two-line card that replaces it.
+            val titleLine = with(LocalDensity.current) { postCardTitleStyle().lineHeight.toDp() }
+            Box(Modifier.height(titleLine), contentAlignment = Alignment.CenterStart) {
+                SkeletonBar(fraction = 1f, height = 15.dp)
+            }
+            Box(Modifier.height(titleLine), contentAlignment = Alignment.CenterStart) {
+                SkeletonBar(fraction = titleFraction, height = 15.dp)
+            }
+        },
+        stats = {
+            SkeletonBar(fraction = 0.5f, height = 12.dp, modifier = Modifier.padding(vertical = 2.dp))
+        },
+    )
 }
 
 // -------------------------------------------------------------------------------------------------

@@ -313,12 +313,15 @@
     <string name="settings_preset_tianyi">Blue × white × pink</string>
     <string name="settings_preset_reimu">Red × white × gold</string>
     <string name="settings_preset_marisa">Black × gold × violet</string>
-    <string name="settings_my_themes">My themes</string>
-    <string name="settings_my_themes_hint">Long-press a saved theme to rename or delete it</string>
+    <string name="settings_my_themes">My palettes</string>
+    <string name="settings_my_themes_hint">Long-press a saved palette to rename or delete it</string>
     <string name="action_new">New</string>
     <string name="action_rename">Rename</string>
     <string name="action_delete">Delete</string>
 
+    <string name="settings_home_post_layout">Home feed layout</string>
+    <string name="settings_home_post_card">Cards</string>
+    <string name="settings_home_post_compact">Compact list</string>
     <string name="settings_palette_style">Palette style</string>
     <string name="settings_palette_style_soft">Soft</string>
     <string name="settings_palette_style_vibrant">Vibrant</string>
@@ -1616,4 +1619,24 @@
     <string name="messages_scam_warning_low_level">This account has a low level (Lv.%1$d). Private message scams are common — avoid advance payments, off-site chats, or unverified transfers, and use an official forum escrow for large trades.</string>
     <string name="messages_scam_warning_new_account">This account registered less than 100 days ago (%1$d d). Private message scams are common — avoid advance payments, off-site chats, or unverified transfers, and use an official forum escrow for large trades.</string>
     <string name="messages_scam_caution_general">Private message scams are common, and even high-level or older accounts may be compromised. Avoid advance payments, off-site chats, or unverified transfers, and use an official forum escrow for large trades.</string>
+    <string name="theme_pack_title">Theme pack</string>
+    <string name="theme_pack_plaza">Plaza Classic</string>
+    <string name="theme_pack_plaza_caption">Graphite teal · soft corners · classic cards</string>
+    <string name="theme_pack_night_harbor">Night Harbor</string>
+    <string name="theme_pack_night_harbor_caption">Mist indigo · editorial type and corners · compact lists</string>
+    <string name="theme_pack_apply_title">Apply %1$s</string>
+    <string name="theme_pack_apply_hint">Applying resets type and corners, home posts, and settings groups to this pack’s defaults. Saved palettes won’t be deleted.</string>
+    <string name="theme_pack_apply_all">Apply the full pack</string>
+    <string name="theme_pack_keep_palette">Apply and keep my palette</string>
+    <string name="theme_pack_restore">Restore this pack’s defaults</string>
+    <string name="theme_personal_palette">Use my palette</string>
+    <string name="theme_personal_palette_hint">Turn off to use the pack’s palette without losing your color choices.</string>
+    <string name="theme_appearance">Type and corners</string>
+    <string name="theme_appearance_soft">Soft</string>
+    <string name="theme_appearance_editorial">Editorial</string>
+    <string name="theme_settings_group">Settings groups</string>
+    <string name="theme_settings_group_cards">Raised cards</string>
+    <string name="theme_settings_group_divided">Divided list</string>
+    <string name="theme_follow_pack">Follow theme pack</string>
+    <string name="theme_follow_pack_value">Follow theme pack: %1$s</string>
 </resources>

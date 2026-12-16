@@ -54,11 +54,13 @@ fun LayerCard(
     shape: Shape = LayerCardShape,
     contentPadding: PaddingValues = LayerCardPadding,
     verticalArrangement: Arrangement.Vertical = Arrangement.spacedBy(10.dp),
+    flat: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val layers = LocalPlazaLayers.current
-    val border = layers.cardBorderStroke
-    val shadowed = modifier.cardShadow(shape, layers.shadows)
+    val border = if (flat) null else layers.cardBorderStroke
+    val shadowed = if (flat) modifier else modifier.cardShadow(shape, layers.shadows)
+    val color = if (flat) layers.page else layers.card
     val body: @Composable () -> Unit = {
         Column(
             modifier = Modifier.fillMaxWidth().padding(contentPadding),
@@ -71,7 +73,7 @@ fun LayerCard(
             onClick = onClick,
             modifier = shadowed,
             shape = shape,
-            color = layers.card,
+            color = color,
             border = border,
             content = body,
         )
@@ -79,7 +81,7 @@ fun LayerCard(
         Surface(
             modifier = shadowed,
             shape = shape,
-            color = layers.card,
+            color = color,
             border = border,
             content = body,
         )

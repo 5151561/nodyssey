@@ -307,12 +307,15 @@
     <string name="settings_preset_tianyi">藍×白×粉</string>
     <string name="settings_preset_reimu">紅×白×金</string>
     <string name="settings_preset_marisa">黑×金×紫</string>
-    <string name="settings_my_themes">我的主題</string>
-    <string name="settings_my_themes_hint">長按已儲存主題可重新命名或刪除</string>
+    <string name="settings_my_themes">我的配色</string>
+    <string name="settings_my_themes_hint">長按已儲存配色可重新命名或刪除</string>
     <string name="action_new">新增</string>
     <string name="action_rename">重新命名</string>
     <string name="action_delete">刪除</string>
 
+    <string name="settings_home_post_layout">首頁文章版面</string>
+    <string name="settings_home_post_card">經典卡片</string>
+    <string name="settings_home_post_compact">緊湊列表</string>
     <string name="settings_palette_style">色彩風格</string>
     <string name="settings_palette_style_soft">柔和</string>
     <string name="settings_palette_style_vibrant">鮮豔</string>
@@ -1608,4 +1611,24 @@
     <string name="messages_scam_warning_low_level">對方等級較低（Lv.%1$d）。近期私訊詐騙頻發，請勿輕信先款、口令紅包或站外私聊交易，大額交易請務必使用論壇中介。</string>
     <string name="messages_scam_warning_new_account">對方註冊時間不足 100 天（%1$d 天）。近期私訊詐騙頻發，請勿輕信先款、口令紅包或站外私聊交易，大額交易請務必使用論壇中介。</string>
     <string name="messages_scam_caution_general">近期私訊詐騙頻發，高等級或老帳號亦可能存在被盜風險。請勿輕信先款、口令紅包或站外私聊交易，大額交易請務必使用論壇中介。</string>
+    <string name="theme_pack_title">整套主題</string>
+    <string name="theme_pack_plaza">Plaza 經典</string>
+    <string name="theme_pack_plaza_caption">石墨青 · 柔和圓角 · 經典卡片</string>
+    <string name="theme_pack_night_harbor">夜航</string>
+    <string name="theme_pack_night_harbor_caption">霧靛配色 · 俐落字形圓角 · 緊湊列表</string>
+    <string name="theme_pack_apply_title">套用 %1$s</string>
+    <string name="theme_pack_apply_hint">套用後，字型與圓角、首頁貼文和設定分組恢復為這套主題的預設樣式。已儲存的配色不會刪除。</string>
+    <string name="theme_pack_apply_all">套用整套</string>
+    <string name="theme_pack_keep_palette">套用並保留自選配色</string>
+    <string name="theme_pack_restore">恢復這套主題的預設樣式</string>
+    <string name="theme_personal_palette">使用自選配色</string>
+    <string name="theme_personal_palette_hint">關閉後使用整套主題的配色，原來的顏色設定會保留。</string>
+    <string name="theme_appearance">字型與圓角</string>
+    <string name="theme_appearance_soft">柔和</string>
+    <string name="theme_appearance_editorial">俐落</string>
+    <string name="theme_settings_group">設定分組</string>
+    <string name="theme_settings_group_cards">浮層卡片</string>
+    <string name="theme_settings_group_divided">分隔列表</string>
+    <string name="theme_follow_pack">跟隨整套主題</string>
+    <string name="theme_follow_pack_value">跟隨整套主題：%1$s</string>
 </resources>

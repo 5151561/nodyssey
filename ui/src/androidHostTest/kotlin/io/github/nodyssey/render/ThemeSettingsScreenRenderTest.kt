@@ -10,9 +10,11 @@ import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import io.github.nodyssey.data.settings.ColorSource
 import io.github.nodyssey.data.settings.SavedTheme
+import io.github.nodyssey.data.settings.ThemePackId
 import io.github.nodyssey.data.settings.UserSettings
+import io.github.nodyssey.ui.settings.theme.NodysseyTheme
 import io.github.nodyssey.ui.settings.theme.ThemeSettingsScreen
-import io.github.plaza.designsys.theme.PlazaTheme
+import io.github.nodyssey.ui.settings.theme.resolveNodysseyTheme
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -37,7 +39,11 @@ class ThemeSettingsScreenRenderTest {
         darkTheme: Boolean,
         settings: UserSettings = UserSettings(savedThemes = SAVED),
     ) {
-        PlazaTheme(darkTheme = darkTheme) {
+        NodysseyTheme(
+            theme = resolveNodysseyTheme(settings, systemDark = darkTheme, systemReduceMotion = false),
+            fontScale = settings.fontScale,
+            oneHandMode = settings.oneHandMode,
+        ) {
             ThemeSettingsScreen(
                 settings = settings,
                 onBack = {},
@@ -85,7 +91,7 @@ class ThemeSettingsScreenRenderTest {
     @Test
     @Config(qualifiers = "w360dp-h1100dp")
     fun `the palette style menu in light`() {
-        composeRule.setContent { Screen(darkTheme = false) }
+        composeRule.setContent { Screen(darkTheme = false, settings = UserSettings(personalPalette = true)) }
         composeRule.onNodeWithText("色彩风格").performScrollTo().performClick()
         composeRule.waitForIdle()
 
@@ -119,6 +125,24 @@ class ThemeSettingsScreenRenderTest {
         composeRule.setContent { Screen(darkTheme = false) }
 
         composeRule.onRoot().captureRender("theme-full-light")
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h1300dp")
+    fun `night harbor theme page in light`() {
+        composeRule.setContent {
+            Screen(darkTheme = false, settings = UserSettings(themePack = ThemePackId.NIGHT_HARBOR, savedThemes = SAVED))
+        }
+        composeRule.onRoot().captureRender("theme-night-harbor-light")
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h1300dp")
+    fun `night harbor theme page in dark`() {
+        composeRule.setContent {
+            Screen(darkTheme = true, settings = UserSettings(themePack = ThemePackId.NIGHT_HARBOR, savedThemes = SAVED))
+        }
+        composeRule.onRoot().captureRender("theme-night-harbor-dark")
     }
 
     private companion object {

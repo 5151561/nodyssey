@@ -1,6 +1,7 @@
 package io.github.nodyssey.ui.postlist
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -35,10 +36,12 @@ import androidx.paging.cachedIn
 import androidx.paging.compose.collectAsLazyPagingItems
 import io.github.nodyssey.data.Board
 import io.github.nodyssey.data.FeedPost
+import io.github.nodyssey.data.settings.HomePostLayout
 import io.github.nodyssey.model.FeedSort
 import io.github.nodyssey.model.PostSummary
 import io.github.plaza.core.net.SiteError
 import io.github.plaza.core.net.SiteException
+import io.github.plaza.designsys.theme.PlazaCharacterPalette
 import io.github.plaza.designsys.theme.PlazaTheme
 import kotlinx.coroutines.flow.flowOf
 import org.junit.Assert.assertEquals
@@ -270,6 +273,49 @@ class PostListScreenTest {
         restorationTester.emulateSavedInstanceStateRestore()
 
         composeRule.onNodeWithText("post 21").assertIsDisplayed()
+    }
+
+    @Test
+    fun `switching layouts and colours keeps the visible post and its click target`() {
+        val posts = (1..40).map { feedPost(it.toLong(), "post $it") }
+        val opened = mutableListOf<Long>()
+        val states = HomeFeedStates()
+        val list = states.listState(null, FeedSort.LAST_REPLY)
+        var layout by mutableStateOf(HomePostLayout.CARD)
+        var wallpaper by mutableStateOf(false)
+        composeRule.setContent {
+            PlazaTheme(
+                characterPalette = if (wallpaper) null else PlazaCharacterPalette.MIKU,
+                useSystemPalette = wallpaper,
+            ) {
+                CompositionLocalProvider(LocalHomePostLayout provides layout) {
+                    ScreenUnderTest(
+                        posts = posts,
+                        refresh = LoadState.NotLoading(false),
+                        append = LoadState.NotLoading(true),
+                        state = PostListUiState(boards = boards),
+                        feedStates = states,
+                        onPostClick = { opened += it.summary.postId },
+                        onBoardClick = {},
+                        onSortChange = {},
+                        onRecoverInBrowser = {},
+                    )
+                }
+            }
+        }
+        feedList().performScrollToIndex(20)
+        fun openVisiblePost() {
+            composeRule.onNodeWithText("post 21").assertIsDisplayed().performClick()
+            composeRule.runOnIdle { assertEquals(20, list.firstVisibleItemIndex) }
+        }
+        openVisiblePost()
+        composeRule.runOnIdle { layout = HomePostLayout.COMPACT }
+        openVisiblePost()
+        composeRule.runOnIdle { wallpaper = true }
+        openVisiblePost()
+        composeRule.runOnIdle { layout = HomePostLayout.CARD }
+        openVisiblePost()
+        assertEquals(listOf(21L, 21L, 21L, 21L), opened)
     }
 
     /**

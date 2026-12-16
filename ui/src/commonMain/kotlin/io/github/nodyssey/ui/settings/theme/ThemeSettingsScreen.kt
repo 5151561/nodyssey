@@ -50,9 +50,13 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.nodyssey.data.settings.ColorSource
+import io.github.nodyssey.data.settings.HomePostLayout
 import io.github.nodyssey.data.settings.PaletteStyle
 import io.github.nodyssey.data.settings.SavedTheme
+import io.github.nodyssey.data.settings.SettingsGroupStyle
 import io.github.nodyssey.data.settings.SettingsRepository
+import io.github.nodyssey.data.settings.ThemeAppearance
+import io.github.nodyssey.data.settings.ThemePackId
 import io.github.nodyssey.data.settings.UserSettings
 import io.github.nodyssey.ui.common.longPressToEdit
 import io.github.nodyssey.ui.resources.Res
@@ -73,11 +77,15 @@ import io.github.nodyssey.ui.resources.settings_seed_edit
 import io.github.nodyssey.ui.resources.settings_seed_name
 import io.github.nodyssey.ui.resources.settings_theme
 import io.github.nodyssey.ui.resources.settings_theme_preview
+import io.github.nodyssey.ui.resources.theme_personal_palette
+import io.github.nodyssey.ui.resources.theme_personal_palette_hint
 import io.github.nodyssey.ui.settings.SettingsGroup
 import io.github.nodyssey.ui.settings.SettingsItemGap
 import io.github.nodyssey.ui.settings.SettingsMenuRow
 import io.github.nodyssey.ui.settings.SettingsPagePadding
 import io.github.plaza.designsys.component.ChoiceSegments
+import io.github.plaza.designsys.component.GroupedListItemSwitch
+import io.github.plaza.designsys.component.GroupedRow
 import io.github.plaza.designsys.component.OneHandTopAppBar
 import io.github.plaza.designsys.component.PlazaIcons
 import io.github.plaza.designsys.component.SectionLabel
@@ -103,6 +111,11 @@ fun ThemeSettingsRoute(
         onPresetSelected = viewModel::selectPreset,
         onCustomSeedSelected = viewModel::selectCustomSeed,
         onPaletteStyleChange = viewModel::setPaletteStyle,
+        onHomePostLayoutChange = viewModel::setHomePostLayout,
+        onApplyPack = viewModel::applyThemePack,
+        onPersonalPaletteChange = viewModel::setPersonalPalette,
+        onThemeAppearanceChange = viewModel::setThemeAppearance,
+        onSettingsGroupStyleChange = viewModel::setSettingsGroupStyle,
         onSaveTheme = viewModel::saveTheme,
         onDeleteTheme = viewModel::deleteTheme,
         onWallpaperSeedSelected = viewModel::selectWallpaperSeed,
@@ -113,18 +126,8 @@ fun ThemeSettingsRoute(
 }
 
 /**
- * 主题 — two cards and a preview: where the colour comes from, then what is kept and how it is
- * spread.
- *
- * The first card is 配色来源 and whatever that source has to offer, under one segmented control: the
- * six presets, the wallpaper's candidates and palette, or the custom seed with its 编辑. Only the
- * source in force is drawn — two rows of faces under 自定义 would be most of the page spent on a
- * choice that is not the answer — and each source keeps its own stored value (preset, wallpaper
- * seed, custom seed), so switching back restores what was there rather than starting over.
- *
- * 明暗 is not here. That one control is reached far more often than everything below put together —
- * it is what someone flips when the room changes, not something they set once — and it stayed on
- * 设置 where it has always been.
+ * Apply a full pack, or mix its colour, typography and component defaults independently.
+ * The light/dark and accessibility policies remain on the parent settings screen.
  */
 @Composable
 fun ThemeSettingsScreen(
@@ -137,6 +140,11 @@ fun ThemeSettingsScreen(
     onSaveTheme: (String, Int) -> Unit,
     onDeleteTheme: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    onHomePostLayoutChange: (HomePostLayout?) -> Unit = {},
+    onApplyPack: (ThemePackId, Boolean) -> Unit = { _, _ -> },
+    onPersonalPaletteChange: (Boolean) -> Unit = {},
+    onThemeAppearanceChange: (ThemeAppearance?) -> Unit = {},
+    onSettingsGroupStyleChange: (SettingsGroupStyle?) -> Unit = {},
     onWallpaperSeedSelected: (Int) -> Unit = {},
     onWallpaperSystemPaletteChange: (Boolean) -> Unit = {},
     onWallpaperAutoUpdateChange: (Boolean) -> Unit = {},
@@ -175,50 +183,69 @@ fun ThemeSettingsScreen(
                 .padding(SettingsPagePadding),
             verticalArrangement = Arrangement.spacedBy(SettingsItemGap),
         ) {
+            ThemePackPicker(settings, onApplyPack)
+
             SettingsGroup {
-                ColorSourceHeader(settings = settings, onSelect = onColorSourceChange)
-                when (settings.colorSource) {
-                    ColorSource.PRESET ->
-                        PresetGrid(
-                            selected = settings.presetId,
-                            onSelect = onPresetSelected,
-                            modifier = Modifier.padding(start = Spacing.xs, end = Spacing.xs, bottom = Spacing.sm),
-                        )
+                GroupedRow(
+                    icon = PlazaIcons.Palette,
+                    title = stringResource(Res.string.theme_personal_palette),
+                    subtitle = stringResource(Res.string.theme_personal_palette_hint),
+                    checked = settings.usesPersonalPalette,
+                    onCheckedChange = onPersonalPaletteChange,
+                    first = true,
+                    trailing = { GroupedListItemSwitch(checked = settings.usesPersonalPalette) },
+                )
+                if (settings.usesPersonalPalette) {
+                    ColorSourceHeader(settings = settings, onSelect = onColorSourceChange)
+                    when (settings.colorSource) {
+                        ColorSource.PRESET ->
+                            PresetGrid(
+                                selected = settings.presetId,
+                                onSelect = onPresetSelected,
+                                modifier = Modifier.padding(start = Spacing.xs, end = Spacing.xs, bottom = Spacing.sm),
+                            )
 
-                    ColorSource.WALLPAPER ->
-                        DynamicColorContent(
-                            settings = settings,
-                            onSeedSelected = onWallpaperSeedSelected,
-                            onSystemPaletteChange = onWallpaperSystemPaletteChange,
-                            onAutoUpdateChange = onWallpaperAutoUpdateChange,
-                        )
+                        ColorSource.WALLPAPER ->
+                            DynamicColorContent(
+                                settings = settings,
+                                onSeedSelected = onWallpaperSeedSelected,
+                                onSystemPaletteChange = onWallpaperSystemPaletteChange,
+                                onAutoUpdateChange = onWallpaperAutoUpdateChange,
+                            )
 
-                    ColorSource.CUSTOM ->
-                        CustomSeedRow(
-                            settings = settings,
-                            onEdit = { sheet = SeedSheetMode.EDIT },
-                        )
+                        ColorSource.CUSTOM ->
+                            CustomSeedRow(
+                                settings = settings,
+                                onEdit = { sheet = SeedSheetMode.EDIT },
+                            )
+                    }
+                    // A fixed character palette bypasses the generator, but its style preference
+                    // remains available when the reader returns to a seed-based source.
+                    PaletteStyleRow(
+                        selected = settings.paletteStyle,
+                        onSelect = onPaletteStyleChange,
+                        enabled = activeCharacterPalette(settings) == null,
+                    )
                 }
             }
 
             SettingsGroup {
                 MyThemesBlock(
                     themes = settings.savedThemes,
-                    selected = settings.seedColor.takeIf { settings.colorSource == ColorSource.CUSTOM },
+                    selected = settings.seedColor.takeIf { settings.usesPersonalPalette && settings.colorSource == ColorSource.CUSTOM },
                     onSelect = onCustomSeedSelected,
                     onRename = { renaming = it },
                     onDelete = onDeleteTheme,
                     onCreate = { sheet = SeedSheetMode.NEW },
                 )
-                // 色彩风格 steers the generator, and a 角色预设 never reaches it. Greyed rather than
-                // hidden: it is still the answer for every other way of getting a colour, and a row
-                // that vanished would read as one the app had lost.
-                PaletteStyleRow(
-                    selected = settings.paletteStyle,
-                    onSelect = onPaletteStyleChange,
-                    enabled = activeCharacterPalette(settings) == null,
-                )
             }
+
+            ThemeStylePickers(
+                settings = settings,
+                onAppearanceChange = onThemeAppearanceChange,
+                onHomePostLayoutChange = onHomePostLayoutChange,
+                onSettingsGroupStyleChange = onSettingsGroupStyleChange,
+            )
 
             SectionLabel(stringResource(Res.string.settings_theme_preview))
             ThemePreviewCard()

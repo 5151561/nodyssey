@@ -179,3 +179,7 @@ App 按“地址只能靠收验证码设置”推导）。前者的按钮与确�
 
 构建与测试命令见 [工程指南](../AGENTS.md#build-test-and-development-commands)。
 [CI](../.github/workflows/ci.yml) 还在模拟器上运行 Debug 用户流程和 R8 压缩包启动测试。
+
+### 多主题
+
+「设置 → 外观 → 主题」现支持整套主题与独立覆写，保留既有配色选择和无障碍策略。以[多主题架构](theming.md)为准。

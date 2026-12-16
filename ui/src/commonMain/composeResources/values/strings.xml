@@ -397,13 +397,16 @@
     <string name="settings_preset_tianyi">蓝×白×粉</string>
     <string name="settings_preset_reimu">红×白×金</string>
     <string name="settings_preset_marisa">黑×金×紫</string>
-    <string name="settings_my_themes">我的主题</string>
-    <string name="settings_my_themes_hint">长按已保存主题可重命名或删除</string>
+    <string name="settings_my_themes">我的配色</string>
+    <string name="settings_my_themes_hint">长按已保存配色可重命名或删除</string>
     <string name="action_new">新建</string>
     <string name="action_rename">重命名</string>
     <string name="action_delete">删除</string>
 
     <!-- 主题 · 色彩风格 -->
+    <string name="settings_home_post_layout">首页帖子布局</string>
+    <string name="settings_home_post_card">经典卡片</string>
+    <string name="settings_home_post_compact">紧凑列表</string>
     <string name="settings_palette_style">色彩风格</string>
     <string name="settings_palette_style_soft">柔和</string>
     <string name="settings_palette_style_vibrant">鲜艳</string>
@@ -1883,4 +1886,24 @@
     <string name="messages_scam_warning_low_level">对方等级较低（Lv.%1$d）。近期私信诈骗频发，请勿轻信先款、口令红包或站外私聊交易，大额交易请务必使用论坛中介。</string>
     <string name="messages_scam_warning_new_account">对方注册时间不足 100 天（%1$d 天）。近期私信诈骗频发，请勿轻信先款、口令红包或站外私聊交易，大额交易请务必使用论坛中介。</string>
     <string name="messages_scam_caution_general">近期私信诈骗频发，高等级或老账号亦可能存在被盗风险。请勿轻信先款、口令红包或站外私聊交易，大额交易请务必使用论坛中介。</string>
+    <string name="theme_pack_title">整套主题</string>
+    <string name="theme_pack_plaza">Plaza 经典</string>
+    <string name="theme_pack_plaza_caption">石墨青 · 柔和圆角 · 经典卡片</string>
+    <string name="theme_pack_night_harbor">夜航</string>
+    <string name="theme_pack_night_harbor_caption">雾靛配色 · 利落字形圆角 · 紧凑列表</string>
+    <string name="theme_pack_apply_title">应用 %1$s</string>
+    <string name="theme_pack_apply_hint">应用后，字体与圆角、首页帖子和设置分组恢复为这套主题的默认样式。已保存的配色不会删除。</string>
+    <string name="theme_pack_apply_all">应用整套</string>
+    <string name="theme_pack_keep_palette">应用并保留自选配色</string>
+    <string name="theme_pack_restore">恢复这套主题的默认样式</string>
+    <string name="theme_personal_palette">使用自选配色</string>
+    <string name="theme_personal_palette_hint">关闭后使用整套主题的配色，原来的颜色设置会保留。</string>
+    <string name="theme_appearance">字体与圆角</string>
+    <string name="theme_appearance_soft">柔和</string>
+    <string name="theme_appearance_editorial">利落</string>
+    <string name="theme_settings_group">设置分组</string>
+    <string name="theme_settings_group_cards">浮层卡片</string>
+    <string name="theme_settings_group_divided">分隔列表</string>
+    <string name="theme_follow_pack">跟随整套主题</string>
+    <string name="theme_follow_pack_value">跟随整套主题：%1$s</string>
 </resources>
