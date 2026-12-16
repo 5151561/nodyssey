@@ -1,11 +1,14 @@
 package io.github.plaza.designsys.richtext
 
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.text.contextmenu.data.TextContextMenuItem
 import androidx.compose.foundation.text.contextmenu.data.TextContextMenuKeys
+import androidx.compose.foundation.text.contextmenu.data.TextContextMenuSession
 import androidx.compose.foundation.text.contextmenu.provider.LocalTextContextMenuDropdownProvider
 import androidx.compose.foundation.text.contextmenu.provider.LocalTextContextMenuToolbarProvider
 import androidx.compose.foundation.text.contextmenu.provider.TextContextMenuDataProvider
@@ -20,10 +23,12 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
+import androidx.test.core.app.ApplicationProvider
 import io.github.plaza.core.richtext.InlineNode
 import io.github.plaza.core.richtext.RichNode
 import io.github.plaza.designsys.theme.PlazaTheme
 import kotlinx.coroutines.awaitCancellation
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -52,7 +57,9 @@ class TextSelectionDismissTest {
 
     private val toolbar = RecordingToolbar()
 
-    private fun setContent() {
+    private val opened = mutableListOf<String>()
+
+    private fun setContent(nodes: List<RichNode> = listOf(RichNode.Paragraph(listOf(InlineNode.Text(BODY))))) {
         composeRule.setContent {
             PlazaTheme {
                 CompositionLocalProvider(
@@ -62,8 +69,8 @@ class TextSelectionDismissTest {
                     DismissTextSelectionOnTap {
                         Column {
                             RichContent(
-                                nodes = listOf(RichNode.Paragraph(listOf(InlineNode.Text(BODY)))),
-                                onLinkClick = {},
+                                nodes = nodes,
+                                onLinkClick = opened::add,
                                 onImageClick = {},
                             )
                             Box(Modifier.fillMaxWidth().height(200.dp).testTag(ELSEWHERE))
@@ -102,6 +109,68 @@ class TextSelectionDismissTest {
         composeRule.waitForIdle()
 
         assertTrue(toolbar.open)
+    }
+
+    @Test
+    fun `long pressing a link offers copy and a later short tap opens it once`() {
+        val link = InlineNode.Link(text = "alpha bravo charlie", url = "https://example.com")
+        setContent(listOf(RichNode.Paragraph(listOf(link))))
+        val node = composeRule.onNodeWithText(link.text)
+        node.performTouchInput { longClick(center) }
+        composeRule.waitForIdle()
+        assertTrue(toolbar.open)
+        assertTrue(TextContextMenuKeys.CopyKey in keys())
+        assertTrue(opened.isEmpty())
+        node.performTouchInput { click(center) }
+        composeRule.waitForIdle()
+        assertFalse(toolbar.open)
+        assertTrue(opened.isEmpty())
+        // A second immediate tap belongs to Compose's double-tap selection gesture.
+        node.performTouchInput {
+            advanceEventTime(600)
+            click(center)
+        }
+        composeRule.waitForIdle()
+        assertEquals(listOf(link.url), opened)
+    }
+
+    @Test
+    fun `dragging from a link into plain text copies both without navigating`() {
+        val link = InlineNode.Link(text = "alpha", url = "https://example.com")
+        setContent(listOf(RichNode.Paragraph(listOf(link, InlineNode.Text(" bravo charlie")))))
+        val node = composeRule.onNodeWithText("alpha bravo charlie")
+        node.performTouchInput { down(center.copy(x = width * 0.1f)) }
+        composeRule.mainClock.advanceTimeBy(800)
+        node.performTouchInput {
+            advanceEventTime(800)
+            moveTo(center.copy(x = width - 1f))
+            up()
+        }
+        composeRule.runOnIdle {
+            assertTrue(opened.isEmpty())
+            assertTrue(toolbar.open)
+            val copy = toolbar.dataProvider!!.data().components.filterIsInstance<TextContextMenuItem>()
+                .single { it.key == TextContextMenuKeys.CopyKey }
+            copy.onClick(object : TextContextMenuSession {
+                override fun close() = Unit
+            })
+        }
+        composeRule.waitForIdle()
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val clip = context.getSystemService(ClipboardManager::class.java).primaryClip
+        assertEquals("alpha bravo charlie", clip?.getItemAt(0)?.text?.toString())
+    }
+
+    @Test
+    fun `long pressing a table header link selects it without opening it`() {
+        val link = InlineNode.Link(text = "report", url = "https://example.com")
+        val label = listOf(InlineNode.Text("item"))
+        setContent(listOf(RichNode.Table(cells = listOf(listOf(label, listOf(link)), listOf(label, label)))))
+        composeRule.onNodeWithText(link.text).performTouchInput { longClick(center) }
+        composeRule.waitForIdle()
+        assertTrue(toolbar.open)
+        assertTrue(TextContextMenuKeys.CopyKey in keys())
+        assertTrue(opened.isEmpty())
     }
 
     private class RecordingToolbar : TextContextMenuProvider {

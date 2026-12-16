@@ -2,7 +2,7 @@ package io.github.nodyssey.ui.richtext
 
 import android.content.Context
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -10,7 +10,6 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.text.LinkAnnotation
 import androidx.test.core.app.ApplicationProvider
 import coil3.ColorImage
 import coil3.ImageLoader
@@ -87,9 +86,10 @@ class RichContentTest {
         setContent(nodes = listOf(NQ_TABLE), onLinkClick = followed::add)
 
         val cell = composeRule.onNodeWithText("NQ").assertIsDisplayed().fetchSemanticsNode()
-        val text = cell.config[SemanticsProperties.Text].single()
-        val url = text.getLinkAnnotations(0, text.length).single().item as LinkAnnotation.Url
-        assertTrue("expected the NQ report's URL, was ${url.url}", url.url == NQ_URL)
+        val action = cell.config[SemanticsActions.CustomActions].single()
+        composeRule.runOnIdle { assertTrue(action.action()) }
+        assertTrue(followed == listOf(NQ_URL))
+        followed.clear()
 
         // Clicked on the first glyph rather than at the node's middle, which is where `performClick`
         // would land: a narrow table is stretched to fill its container, so the cell is far wider

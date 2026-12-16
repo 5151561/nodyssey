@@ -95,6 +95,7 @@ import io.github.plaza.core.richtext.RichNode
 import io.github.plaza.designsys.component.ImageFallback
 import io.github.plaza.designsys.component.PlazaIcons
 import io.github.plaza.designsys.component.PlazaSpinner
+import io.github.plaza.designsys.component.SelectableLinkText
 import io.github.plaza.designsys.component.SkippedImagePlaceholder
 import io.github.plaza.designsys.component.SpecTable
 import io.github.plaza.designsys.component.TerminalGround
@@ -104,7 +105,6 @@ import io.github.plaza.designsys.component.WrapCellImage
 import io.github.plaza.designsys.component.WrapTable
 import io.github.plaza.designsys.component.asSpecTable
 import io.github.plaza.designsys.component.imageLoadFailureText
-import io.github.plaza.designsys.component.prefetchLinksOnPress
 import io.github.plaza.designsys.component.rememberClipboardCopy
 import io.github.plaza.designsys.component.rememberTerminalText
 import io.github.plaza.designsys.component.specTableFits
@@ -1248,13 +1248,8 @@ private class InlineMetadata(
     val quoteRefs: List<InlineNode.QuoteRef>,
     val inlineImages: List<InlineNode.Image>,
     val stickers: List<InlineNode.Sticker>,
-    val hasLinks: Boolean,
     val quotesByTag: Map<String, InlineNode.QuoteRef>,
 )
-
-private class TextLayoutResultRef {
-    var value: TextLayoutResult? = null
-}
 
 @Composable
 private fun InlineText(
@@ -1270,19 +1265,15 @@ private fun InlineText(
             var quoteRefs: MutableList<InlineNode.QuoteRef>? = null
             var inlineImages: MutableList<InlineNode.Image>? = null
             var stickers: MutableList<InlineNode.Sticker>? = null
-            var hasLinks = false
             for (i in inlines.indices) {
                 when (val node = inlines[i]) {
                     is InlineNode.QuoteRef -> (quoteRefs ?: ArrayList<InlineNode.QuoteRef>(2).also { quoteRefs = it }).add(node)
 
                     is InlineNode.Image -> {
-                        hasLinks = true
                         (inlineImages ?: ArrayList<InlineNode.Image>(2).also { inlineImages = it }).add(node)
                     }
 
                     is InlineNode.Sticker -> (stickers ?: ArrayList<InlineNode.Sticker>(2).also { stickers = it }).add(node)
-
-                    is InlineNode.Link -> hasLinks = true
 
                     else -> Unit
                 }
@@ -1298,7 +1289,6 @@ private fun InlineText(
                 quoteRefs = quotes,
                 inlineImages = inlineImages ?: emptyList(),
                 stickers = stickers ?: emptyList(),
-                hasLinks = hasLinks,
                 quotesByTag = quotesByTag,
             )
         }
@@ -1612,38 +1602,18 @@ private fun InlineText(
             }
     }
 
-    if (quoteRanges.isEmpty() && !meta.hasLinks) {
-        Text(
-            text = text,
-            style = fittedStyle,
-            inlineContent = stickerContent,
-        )
-        return
-    }
-
     if (quoteRanges.isEmpty()) {
-        val layoutRef = remember(text) { TextLayoutResultRef() }
-        Text(
-            text = text,
-            style = fittedStyle,
-            inlineContent = stickerContent,
-            onTextLayout = { layoutRef.value = it },
-            modifier = Modifier.prefetchLinksOnPress(text) { layoutRef.value },
-        )
+        SelectableLinkText(text = text, style = fittedStyle, inlineContent = stickerContent)
         return
     }
 
     var textLayoutResult by remember(text) { mutableStateOf<TextLayoutResult?>(null) }
-    Text(
+    SelectableLinkText(
         text = text,
         style = fittedStyle,
         inlineContent = stickerContent,
         onTextLayout = { textLayoutResult = it },
-        // `prefetchLinksOnPress` before the link handling, not after: the browser is told which page
-        // is coming while the finger is still down, and `LinkAnnotation` only ever reports the
-        // release.
-        modifier =
-        Modifier.prefetchLinksOnPress(text) { textLayoutResult }.drawBehind {
+        modifier = Modifier.drawBehind {
             val layout = textLayoutResult ?: return@drawBehind
             val chipHeight = QUOTE_HEIGHT.toPx()
             val labelCenter = QUOTE_LABEL_CENTER.toPx()

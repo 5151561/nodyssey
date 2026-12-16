@@ -82,6 +82,8 @@ private class TextSelectionRegistry {
         states -= state
     }
 
+    fun hasSelection() = states.any { it.hasSelection() }
+
     fun clearAll() {
         states.forEach { if (it.hasSelection()) it.clear() }
     }
@@ -89,6 +91,8 @@ private class TextSelectionRegistry {
 
 /** Null outside [DismissTextSelectionOnTap]: a body there keeps the container's own behaviour. */
 private val LocalTextSelectionRegistry = staticCompositionLocalOf<TextSelectionRegistry?> { null }
+
+internal val LocalHasSelection = staticCompositionLocalOf<() -> Boolean> { { false } }
 
 private fun SelectionState.hasSelection(): Boolean = selectedTexts.any { it.isNotEmpty() }
 
@@ -126,7 +130,10 @@ internal fun RichSelectionContainer(
             val toolbar = remember(platformToolbar, state) {
                 platformToolbar?.let { SteadySelectionToolbar(it, state) }
             }
-            CompositionLocalProvider(LocalTextContextMenuToolbarProvider provides toolbar) {
+            val hasSelection = remember(state, registry) {
+                { registry?.hasSelection() ?: state.hasSelection() }
+            }
+            CompositionLocalProvider(LocalTextContextMenuToolbarProvider provides toolbar, LocalHasSelection provides hasSelection) {
                 SelectionContainer(state = state, content = content)
             }
         }
