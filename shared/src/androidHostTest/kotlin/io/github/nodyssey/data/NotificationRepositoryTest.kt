@@ -1,6 +1,8 @@
 package io.github.nodyssey.data
 
 import io.github.nodyssey.core.net.JsonApi
+import io.github.plaza.core.net.SiteError
+import io.github.plaza.core.net.SiteException
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -8,6 +10,30 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NotificationRepositoryTest {
+    @Test
+    fun `an unrecognised count response preserves the last badge and a refused list is not empty`() = runTest {
+        val answers = mutableMapOf(UNREAD_COUNT to """{"reply":3}""", REPLY_LIST to """{"replyList":[]}""")
+        val repository = NotificationRepository(FakeJsonSource(answers))
+        val previous = repository.refreshCounts()
+        assertTrue(repository.notifications(NotificationCategory.REPLIES).isEmpty())
+        answers[UNREAD_COUNT] = """{"success":true,"unrecognised":0}"""
+        answers[REPLY_LIST] = """{"success":false,"message":"USER NOT FOUND","replyList":[]}"""
+        val countError = runCatching { repository.refreshCounts() }.exceptionOrNull()
+        assertEquals(SiteError.Unparsable, (countError as SiteException).error)
+        assertEquals(previous, repository.counts.value)
+        val listError = runCatching { repository.notifications(NotificationCategory.REPLIES) }.exceptionOrNull()
+        assertEquals(SiteError.LoginRequired, (listError as SiteException).error)
+    }
+
+    @Test
+    fun `the mention endpoint cannot use reply rows when its own array is missing`() = runTest {
+        val source = FakeJsonSource(mapOf(AT_LIST to """{"replyList":[{"id":42}]}"""))
+        val error = runCatching {
+            NotificationRepository(source).notifications(NotificationCategory.MENTIONS)
+        }.exceptionOrNull()
+        assertEquals(SiteError.Unparsable, (error as? SiteException)?.error)
+    }
+
     @Test
     fun `parses unread counts`() =
         runTest {

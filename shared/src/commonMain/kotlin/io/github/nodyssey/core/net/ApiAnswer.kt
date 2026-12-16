@@ -4,8 +4,8 @@ import io.github.nodyssey.core.NodeSeekSite
 import io.github.plaza.core.net.HttpResponse
 import io.github.plaza.core.net.SiteError
 import io.github.plaza.core.net.SiteException
+import io.github.plaza.core.net.accessFailure
 import io.github.plaza.core.net.htmlTitle
-import io.github.plaza.core.net.isChallengeAnswer
 import io.github.plaza.core.net.isHtmlAnswer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -19,25 +19,17 @@ internal fun HttpResponse.checkApiAnswer(
     path: String,
     allowErrorBody: Boolean = false,
 ) {
-    val markers = NodeSeekSite.CONFIG.markers
-    if (isChallengeAnswer(body, header("cf-mitigated"), markers)) {
-        throw SiteException(SiteError.Cloudflare(NodeSeekSite.absoluteUrl(path) ?: NodeSeekSite.BASE_URL))
-    }
-    if (code == 429) throw SiteException(SiteError.RateLimited)
+    val url = NodeSeekSite.absoluteUrl(path) ?: NodeSeekSite.BASE_URL
+    accessFailure(body, code, headers, url, NodeSeekSite.CONFIG.markers)?.let { throw SiteException(it) }
     if (!isSuccessful) {
         val root = try {
             Json.parseToJsonElement(body) as? JsonObject
         } catch (_: IllegalArgumentException) {
             null
         }
-        val detail = listOf("message", "error", "msg", "detail", "info").firstNotNullOfOrNull { key ->
-            (root?.get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim()?.ifBlank { null }
-        }
-        if (code == 500 && isSessionScoped(path) && detail == "USER NOT FOUND") {
-            throw SiteException(SiteError.LoginRequired)
-        }
+        val detail = root?.refusalDetail()
+        if (isLoginRefusal(detail, code == 500 && isSessionScoped(path))) throw SiteException(SiteError.LoginRequired)
         if (allowErrorBody && detail != null) return
-        if (code == 401 || detail == "用户未登录") throw SiteException(SiteError.LoginRequired)
         throw SiteException(SiteError.Http(code), detail = detail?.take(200))
     }
     if (!isHtmlAnswer(body)) return
@@ -60,3 +52,11 @@ private fun isSessionScoped(path: String): Boolean =
         // Narrower than the families above on purpose: `/api/account/getInfo` and the rest of
         // that path answer signed-out readers, and only `find` refuses them.
         path.startsWith("/api/account/find")
+
+internal fun JsonObject.refusalDetail(): String? =
+    listOf("message", "error", "msg", "detail", "info").firstNotNullOfOrNull { key ->
+        (get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim()?.ifBlank { null }
+    }
+
+internal fun isLoginRefusal(reason: String?, sessionRequired: Boolean): Boolean =
+    reason == "用户未登录" || (sessionRequired && reason == "USER NOT FOUND")

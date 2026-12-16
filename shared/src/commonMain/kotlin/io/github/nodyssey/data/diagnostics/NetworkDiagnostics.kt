@@ -112,6 +112,7 @@ data class SessionSummary(
     val hasClearance: Boolean,
     val cookieNames: List<String>,
     val webView: AppIdentity?,
+    val postReads: PostReadCounts = PostReadCounts(),
 )
 
 /**

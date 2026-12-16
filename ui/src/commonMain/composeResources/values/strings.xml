@@ -615,6 +615,8 @@
       两种屏在椅子上分不出来，这里一行就分完了。cookie 只列名字，绝不列值——这一屏是要贴进
       公开帖子的。
     -->
+    <string name="network_check_post_reads">本次启动以来的帖子读取</string>
+    <string name="network_check_post_read_counts">网络失败 %1$d · 站点拒绝 %2$d · 解析失败 %3$d · 使用离线副本 %4$d</string>
     <string name="network_check_session">本地登录状态</string>
     <string name="network_check_clearance">人机验证凭据</string>
     <string name="network_check_cookie_names">Cookie 名称</string>

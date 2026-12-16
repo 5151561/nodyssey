@@ -26,6 +26,8 @@ import kotlinx.coroutines.delay
  */
 class RetryingTransport(
     private val delegate: HttpTransport,
+    private val beforeAttempt: suspend (HttpRequest) -> Unit = {},
+    private val markers: PageMarkers? = null,
     private val maxRetries: Int = DEFAULT_RETRIES,
     /** The pause before retry number `attempt` (1-based). Injectable so a test does not wait. */
     private val pauseMillis: (attempt: Int) -> Long = { attempt -> BASE_PAUSE_MILLIS shl (attempt - 1) },
@@ -37,6 +39,7 @@ class RetryingTransport(
         }
         var attempt = 0
         while (true) {
+            beforeAttempt(request)
             val response = delegate.execute(request, onUploadProgress)
             if (!response.isRetryable() || attempt == maxRetries) return response
             attempt++
@@ -45,7 +48,7 @@ class RetryingTransport(
     }
 
     private fun HttpResponse.isRetryable(): Boolean =
-        code in GATEWAY_STATUSES && header("cf-mitigated") == null
+        code in GATEWAY_STATUSES && header("cf-mitigated") == null && !isChallengeAnswer(body, null, markers)
 
     companion object {
         const val DEFAULT_RETRIES = 2

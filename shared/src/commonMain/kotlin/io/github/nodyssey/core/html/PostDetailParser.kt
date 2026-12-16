@@ -4,11 +4,13 @@ import com.fleeksoft.ksoup.nodes.Element
 import io.github.nodyssey.core.NodeSeekSite
 import io.github.nodyssey.model.PostContent
 import io.github.nodyssey.model.PostDetail
+import io.github.plaza.core.net.SiteError
+import io.github.plaza.core.net.SiteException
 
 /** Scrapes a post page (`/post-703863-1`): the opening post plus one page of comments. */
 object PostDetailParser {
 
-    fun parse(html: String, postId: Long, page: Int): PostDetail {
+    fun parse(html: String, postId: Long, page: Int, validatePage: Boolean = false): PostDetail {
         // The counts, this account's own marks and the block flags come from the page's `__config__`
         // blob, keyed by the same `data-comment-id` the markup carries. Read directly from the raw
         // HTML before parsing the sliced main body so `<script id="temp-script">` outside
@@ -80,6 +82,15 @@ object PostDetailParser {
 
         walkDocument(document, inPostWrapper = false)
 
+        if (validatePage) {
+            val linkedId = NodeSeekSite.parsePostRoute(titleLink?.attr("href"))?.postId
+            if ((linkedId != null && linkedId != postId) ||
+                (page == 1 && bodyItem == null) ||
+                (page > 1 && commentItems.isEmpty())
+            ) {
+                throw SiteException(SiteError.Unparsable)
+            }
+        }
         val title = titleLink?.text()?.trim()
             ?: titleFallback?.text()?.trim()
             ?: ""
@@ -100,6 +111,9 @@ object PostDetailParser {
                     val p =
                         NodeSeekSite.parsePostRoute(el.attr("href"))?.page
                             ?: digitsToIntOrNull(el.text())
+                    if (validatePage && el.hasClass(Selectors.CURRENT_PAGE_CLASS) && p != null && p != page) {
+                        throw SiteException(SiteError.Unparsable)
+                    }
                     if (p != null && p > totalPages) totalPages = p
                 }
                 if (!hasNextPage && tag == "a" && el.hasClass("pager-next") && el.hasAttr("href")) {

@@ -49,6 +49,7 @@ object Selectors {
 
     /** The class moved once already, so fall back to any link into a board. */
     const val LIST_CATEGORY = "a.post-category, div.post-info a[href*=/categories/]"
+    const val CURRENT_PAGE_CLASS = "pager-cur"
     const val LIST_PAGER_NEXT = "a.pager-next[href]"
     const val LIST_PAGER_POSITIONS = "[aria-label=pagination] .pager-pos"
 
@@ -193,8 +194,7 @@ object Selectors {
      *
      * Not on [LOGIN_REQUIRED_MARKERS]' side of the fence and not a challenge: the page is the ordinary
      * signed-in frame, carries `id="nsk-body"`, and holds that sentence where the list would be. Its
-     * status is **404**, which nothing sees — [USABLE_PAGE_MARKERS] classifies the body as real content
-     * before the status is consulted — so the sentence is the only thing that separates "your term is
+     * status is **404**, classified only on the search route. This separates "your term is
      * too short" from "nothing matched". Measured against the live site on 2026-08-22: one character
      * refuses, ASCII or CJK alike (`a`, `测`), and two characters search (`ab`, `测试`).
      *
@@ -202,6 +202,8 @@ object Selectors {
      * face does not cost us the classification.
      */
     val SEARCH_TOO_SHORT_MARKERS = listOf("搜索词太短")
+
+    const val EMPTY_SEARCH = "未找到有效帖子"
 
     /**
      * The same refusal from `/api/account/find/…`, which words it its own way: HTTP **200** with

@@ -1,5 +1,10 @@
 package io.github.nodyssey.data
 
+import io.github.nodyssey.core.net.isLoginRefusal
+import io.github.nodyssey.core.net.refusalDetail
+import io.github.plaza.core.net.SiteError
+import io.github.plaza.core.net.SiteException
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -83,6 +88,14 @@ internal fun JsonElement.findObjectArray(vararg preferredNames: String): List<Js
     }
 }
 
+/** Inbox endpoints have known list fields. An unrelated array cannot establish an empty inbox. */
+internal fun JsonElement.inboxRows(vararg names: String): List<JsonObject> =
+    when (this) {
+        is JsonArray -> objectsOrNull()
+        is JsonObject -> findByPreferredName(names)
+        else -> null
+    } ?: throw SiteException(SiteError.Unparsable)
+
 private fun JsonObject.findByPreferredName(preferredNames: Array<out String>): List<JsonObject>? {
     preferredNames.forEach { name ->
         (this[name] as? JsonArray)?.objectsOrNull()?.let { return it }
@@ -102,3 +115,21 @@ private fun JsonElement.collectObjectArrays(): List<List<JsonObject>> =
 
 private fun JsonArray.objectsOrNull(): List<JsonObject>? =
     if (all { it is JsonObject }) map { it as JsonObject } else null
+
+/** For reads where a refusal has no endpoint-specific meaning. Preserve a real empty array. */
+internal fun parseReadAnswer(body: String, sessionRequired: Boolean): JsonElement {
+    val root = try {
+        Json.parseToJsonElement(body)
+    } catch (e: IllegalArgumentException) {
+        throw SiteException(SiteError.Unparsable, e)
+    }
+    if (root is JsonObject && root.bool("success") == false) {
+        val reason = root.refusalDetail()
+        if (isLoginRefusal(reason, sessionRequired)) {
+            throw SiteException(SiteError.LoginRequired)
+        }
+        if (reason == null) throw SiteException(SiteError.Unparsable)
+        throw SiteException(SiteError.Unknown, detail = reason.take(200))
+    }
+    return root
+}

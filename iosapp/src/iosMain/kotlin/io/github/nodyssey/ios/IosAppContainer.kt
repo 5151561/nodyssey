@@ -4,6 +4,7 @@ import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import io.github.nodyssey.core.NodeSeekSite
 import io.github.nodyssey.core.net.DynamicSignTransport
+import io.github.nodyssey.core.net.ForumTransport
 import io.github.nodyssey.core.net.NodeSeekJsonClient
 import io.github.nodyssey.data.AppCacheStore
 import io.github.nodyssey.data.AssetsRepository
@@ -61,6 +62,7 @@ import io.github.nodyssey.data.composer.PostComposerRepository
 import io.github.nodyssey.data.composer.PostEditor
 import io.github.nodyssey.data.createPreferenceDataStore
 import io.github.nodyssey.data.diagnostics.NetworkDiagnostics
+import io.github.nodyssey.data.diagnostics.PostReadDiagnostics
 import io.github.nodyssey.data.dns.DataStoreDohSettings
 import io.github.nodyssey.data.dns.DohCapabilities
 import io.github.nodyssey.data.dns.DohSettings
@@ -106,7 +108,6 @@ import io.github.plaza.core.net.NSUrlSessionTransport
 import io.github.plaza.core.net.ProxiedUrlSession
 import io.github.plaza.core.net.ProxyRoute
 import io.github.plaza.core.net.ProxyRouteType
-import io.github.plaza.core.net.RetryingTransport
 import io.github.plaza.core.net.SessionCookies
 import io.github.plaza.core.net.SiteHtmlClient
 import io.github.plaza.core.net.UserAgent
@@ -265,11 +266,14 @@ class IosAppContainer(
      * the image hosts are six other people's.
      */
     private val transport by lazy {
-        RetryingTransport(
+        ForumTransport(
             DynamicSignTransport(
                 CookieScrubbingTransport(NSUrlSessionTransport { forumSession.current }, sessionCookies),
                 userAgent.value,
             ),
+            sessionRepository.reads,
+            dispatchers,
+            clock,
         )
     }
 
@@ -279,7 +283,8 @@ class IosAppContainer(
 
     private val database by lazy { createNodeSeekDatabase() }
 
-    private val remotePosts by lazy { NetworkPostDataSource(htmlClient, dispatchers, clock) }
+    private val postReads = PostReadDiagnostics()
+    private val remotePosts by lazy { NetworkPostDataSource(htmlClient, dispatchers, postReads) }
 
     /*
      * The two stores that hold a credential — the proxy password and each image host's token. The
@@ -373,6 +378,8 @@ class IosAppContainer(
             offlineLibrary as? OfflineThreadReader,
             collectedPostMetaStore,
             dispatchers = dispatchers,
+            reads = sessionRepository.reads,
+            diagnostics = postReads,
         )
     }
 

@@ -37,6 +37,42 @@ class FeedRemoteMediatorTest {
         database = inMemoryDatabase()
     }
 
+    @Test
+    fun `a failed replacement search preserves the previous rows and paging key`() = runTest {
+        val original = searchFeedKeyFor("first", null, FeedSort.LAST_REPLY)
+        val next = searchFeedKeyFor("next", null, FeedSort.LAST_REPLY)
+        load(LoadType.REFRESH, original)
+        val posts = storedFeed(original)
+        assertTrue(posts.isNotEmpty())
+        val key = requireNotNull(database.feedDao().remoteKey(original))
+        remote.listError = SiteException(SiteError.Unparsable)
+        assertTrue(load(LoadType.REFRESH, next) is RemoteMediator.MediatorResult.Error)
+        assertEquals(posts, storedFeed(original))
+        assertEquals(key, database.feedDao().remoteKey(original))
+        remote.listError = null
+        load(LoadType.REFRESH, next)
+        assertTrue(storedFeed(original).isEmpty())
+        assertEquals(null, database.feedDao().remoteKey(original))
+    }
+
+    @Test
+    fun `an append finishing after a replacement search cannot resurrect the old query`() = runTest {
+        val original = searchFeedKeyFor("first", null, FeedSort.LAST_REPLY)
+        val next = searchFeedKeyFor("next", null, FeedSort.LAST_REPLY)
+        load(LoadType.REFRESH, original)
+        assertEquals(2, database.feedDao().remoteKey(original)?.nextPage)
+        val pending = FeedRemoteMediator(original, database, clock) { page ->
+            assertEquals(2, page)
+            load(LoadType.REFRESH, next)
+            remote.loadList(original, page, FeedSort.LAST_REPLY)
+        }
+        val result = pending.load(LoadType.APPEND, emptyPagingState())
+        assertTrue(result is RemoteMediator.MediatorResult.Success && result.endOfPaginationReached)
+        assertTrue(storedFeed(original).isEmpty())
+        assertEquals(null, database.feedDao().remoteKey(original))
+        assertTrue(storedFeed(next).isNotEmpty())
+    }
+
     @After
     fun tearDown() {
         database.close()

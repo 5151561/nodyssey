@@ -43,12 +43,13 @@ class DefaultAccountSignOut(
     private val session: SessionRepository,
 ) : AccountSignOut {
     override suspend fun signOut() {
-        posts.clearSessionData()
-        profiles.clearCachedProfile()
-        offline.clearAll()
-        postDrafts.deleteDraft()
-        commentDrafts.deleteAllDrafts()
-        settings.setNotificationSeenCounts(NotificationCounts())
-        session.signOut()
+        session.signOut {
+            posts.clearSessionData()
+            profiles.clearCachedProfile()
+            offline.clearAll()
+            postDrafts.deleteDraft()
+            commentDrafts.deleteAllDrafts()
+            settings.setNotificationSeenCounts(NotificationCounts())
+        }
     }
 }

@@ -103,6 +103,8 @@ object NodeSeekSite {
                 levelRequired = Selectors.LEVEL_REQUIRED_MARKERS,
                 privatePost = Selectors.PRIVATE_POST_MARKERS,
                 rateLimit = Selectors.RATE_LIMIT_MARKERS,
+                searchPath = "/search",
+                shortQuery = Selectors.SEARCH_TOO_SHORT_MARKERS,
             ),
         )
 

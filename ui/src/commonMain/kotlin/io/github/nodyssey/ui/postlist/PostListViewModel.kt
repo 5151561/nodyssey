@@ -201,21 +201,8 @@ class PostListViewModel(
             .distinctUntilChangedBy { it.generation }
             .onEach { sessionState ->
                 val isInitial = feedGeneration.value < 0
-                val cleared =
-                    repository.reconcileSession(
-                        isSignedIn = sessionState.isSignedIn,
-                        fingerprint = sessionState.fingerprint,
-                    )
-                if (!isInitial && sessionState.isSignedIn && !cleared) {
-                    repository.invalidateCaches()
-                }
-                feedGeneration.update { generation ->
-                    when {
-                        generation < 0 -> 0
-                        cleared || !isInitial -> generation + 1
-                        else -> generation
-                    }
-                }
+                repository.prepareSession(sessionState, initial = isInitial)
+                feedGeneration.update { it + 1 }
             }.launchIn(viewModelScope)
 
         viewModelScope.launch { categoryRepository.refreshIfNeeded() }

@@ -21,15 +21,14 @@ class MinIntervalGate(
     private val clock: AppClock,
 ) {
     private val mutex = Mutex()
-    private var lastStartedAtMillis = Long.MIN_VALUE
+    private var lastStartedAtMillis: Long? = null
 
-    suspend fun <T> spaced(block: suspend () -> T): T {
+    suspend fun awaitTurn() {
         mutex.withLock {
-            val owed = lastStartedAtMillis + minIntervalMillis - clock.nowMillis()
+            val owed = lastStartedAtMillis?.let { it + minIntervalMillis - clock.nowMillis() } ?: 0L
             // A clock that jumped backwards would otherwise park the caller for as long as the jump.
             if (owed > 0) delay(owed.coerceAtMost(minIntervalMillis))
             lastStartedAtMillis = clock.nowMillis()
         }
-        return block()
     }
 }

@@ -4,13 +4,22 @@ import com.fleeksoft.ksoup.nodes.Element
 import io.github.nodyssey.core.NodeSeekSite
 import io.github.nodyssey.model.PostListPage
 import io.github.nodyssey.model.PostSummary
+import io.github.plaza.core.net.SiteError
+import io.github.plaza.core.net.SiteException
 
 /** Scrapes a topic list page (`/`, `/page-2`, `/categories/tech/page-3`). */
 object PostListParser {
 
-    fun parse(html: String, page: Int): PostListPage {
+    fun parse(html: String, page: Int): PostListPage = parseList(html, page, validate = false, search = false)
+
+    fun parsePage(html: String, page: Int, search: Boolean = false): PostListPage =
+        parseList(html, page, validate = true, search = search)
+
+    private fun parseList(html: String, page: Int, validate: Boolean, search: Boolean): PostListPage {
         val document = SiteHtml.parseMainBody(html)
         val posts = ArrayList<PostSummary>(50)
+        var foundList = false
+        var foundItems = false
         var hasNextPage = false
         var maxPage = 0
 
@@ -18,6 +27,8 @@ object PostListParser {
             val tag = element.tagName()
             when (tag) {
                 "ul" -> if (element.hasClass("post-list")) {
+                    foundList = true
+                    if (element.children().isNotEmpty()) foundItems = true
                     for (child in element.children()) {
                         if (child.tagName() == "li" && child.hasClass("post-list-item")) {
                             parseItem(child)?.let(posts::add)
@@ -37,6 +48,9 @@ object PostListParser {
                 // The last position renders as "..100" — an ellipsis span glued to the number — so
                 // only the digits are read; a position with none (a bare "…") is skipped.
                 val num = digitsToIntOrNull(element.text())
+                if (validate && element.hasClass(Selectors.CURRENT_PAGE_CLASS) && num != null && num != page) {
+                    throw SiteException(SiteError.Unparsable)
+                }
                 if (num != null && num > maxPage) maxPage = num
             }
             for (child in element.children()) {
@@ -45,6 +59,10 @@ object PostListParser {
         }
 
         walkPage(document, inPagination = false)
+        if (validate && posts.isEmpty()) {
+            val emptySearch = search && html.contains(Selectors.EMPTY_SEARCH)
+            if (foundItems || (!foundList && !emptySearch)) throw SiteException(SiteError.Unparsable)
+        }
         return PostListPage(
             posts = posts,
             page = page,

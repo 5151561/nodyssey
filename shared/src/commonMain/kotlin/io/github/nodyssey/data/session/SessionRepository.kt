@@ -1,5 +1,6 @@
 package io.github.nodyssey.data.session
 
+import io.github.nodyssey.core.net.ForumReads
 import io.github.plaza.core.net.SessionCookies
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -22,6 +23,7 @@ import kotlinx.coroutines.flow.asStateFlow
 class SessionRepository(
     private val cookies: SessionCookies,
 ) {
+    val reads = ForumReads()
     private val _state = MutableStateFlow(read())
 
     val state: StateFlow<SessionState> = _state.asStateFlow()
@@ -71,6 +73,7 @@ class SessionRepository(
         // Persist immediately: the cookie that just arrived is the entire point of the WebView,
         // and it usually came from an XHR, so no page load will flush it for us.
         cookies.flush()
+        reads.onSessionChanged()
         _state.value = snapshot.copy(generation = current.generation + 1)
         return _state.value
     }
@@ -102,8 +105,11 @@ class SessionRepository(
     // Suspend because [SessionCookies.clearSession] only returns once the store is actually empty —
     // the [sync] on the next line is a re-read, and re-reading before the removal lands published
     // nothing (the fingerprint had not changed yet), which looked like a sign-out that did not take.
-    suspend fun signOut() {
-        cookies.clearSession()
+    suspend fun signOut(clearData: suspend () -> Unit = {}) {
+        reads.duringSignOut {
+            clearData()
+            cookies.clearSession()
+        }
         sync()
     }
 

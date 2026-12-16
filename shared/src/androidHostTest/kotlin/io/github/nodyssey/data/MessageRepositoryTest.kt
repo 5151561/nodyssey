@@ -23,6 +23,13 @@ class MessageRepositoryTest {
         ownUid: Long? = null,
     ) = NetworkMessageRepository(api) { ownUid }
 
+    @Test
+    fun `an unrelated empty array cannot hide a missing inbox`() = runTest {
+        val api = FakeJsonApi(mapOf(listPath to """{"success":true,"badges":[]}"""))
+        val error = runCatching { repository(api).conversations() }.exceptionOrNull()
+        assertEquals(SiteError.Unparsable, (error as? SiteException)?.error)
+    }
+
     private val threadPath = NodeSeekJsonClient.messageThreadPath(5230)
 
     /**

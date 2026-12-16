@@ -13,15 +13,10 @@ class ChallengeDetector(private val markers: PageMarkers) {
     /**
      * Returns the reason this response is unusable, or `null` when it carries real content.
      *
-     * [url] is the address that was requested, and it is here for one case: a challenge is cleared
-     * by opening the refused address in a web view, and only the caller knows what that was. See
-     * [SiteError.Cloudflare].
+     * [url] selects route-specific refusals and the address to open for a challenge.
      */
     fun detect(html: String, statusCode: Int, headers: Map<String, String>, url: String): SiteError? {
-        val mitigated = headers.entries.firstOrNull { it.key.equals("cf-mitigated", ignoreCase = true) }?.value
-        if (isChallengeAnswer(html, mitigated, markers)) return SiteError.Cloudflare(url)
-        if (statusCode == 429) return SiteError.RateLimited
-        if (statusCode == 401) return SiteError.LoginRequired
+        accessFailure(html, statusCode, headers, url, markers)?.let { return it }
         if (statusCode in 200..299 && markers.content.any(html::contains)) return null
 
         // Before the login markers, not after: see [PageMarkers.levelRequired] — the two refusals
@@ -30,22 +25,38 @@ class ChallengeDetector(private val markers: PageMarkers) {
             return SiteError.LevelRequired(match.groupValues.getOrNull(1)?.toIntOrNull())
         }
 
-        // Beside the level wall and for the same reason: the page it arrives on is an ordinary
-        // signed-in frame carrying `id="nsk-body"`, so anything checked after [markers.usablePage]
-        // would never see it. Its 404 is invisible for the same reason.
+        // A private thread has an ordinary signed-in frame and status 404.
         if (markers.privatePost.any { html.contains(it) }) return SiteError.PrivatePost
 
         if (markers.loginRequired.any { html.contains(it) }) return SiteError.LoginRequired
 
-        if (statusCode == 403 || statusCode in 500..599) return SiteError.Http(statusCode)
-
-        // Some site refusals (including short searches) use a 404 page with a normal frame.
+        if ((statusCode == 200 || statusCode == 404) &&
+            markers.shortQuery.any(html::contains) &&
+            markers.searchPath != null && WebUrl.parse(url)?.path == markers.searchPath
+        ) {
+            return SiteError.QueryTooShort
+        }
+        if (markers.rateLimit.any(html::contains)) return SiteError.RateLimited
+        if (statusCode !in 200..299) return SiteError.Http(statusCode)
         if (markers.usablePage.any(html::contains)) return null
 
-        if (markers.rateLimit.any(html::contains)) return SiteError.RateLimited
-
-        if (statusCode !in 200..299) return SiteError.Http(statusCode)
-
         return SiteError.Unparsable
+    }
+}
+
+/** These refusals outrank endpoint-specific JSON, HTML and redirect handling. */
+internal fun accessFailure(
+    body: String,
+    status: Int,
+    headers: Map<String, String>,
+    url: String,
+    markers: PageMarkers,
+): SiteError? {
+    val mitigated = headers.entries.firstOrNull { it.key.equals("cf-mitigated", ignoreCase = true) }?.value
+    return when {
+        isChallengeAnswer(body, mitigated, markers) -> SiteError.Cloudflare(url)
+        status == 429 -> SiteError.RateLimited
+        status == 401 -> SiteError.LoginRequired
+        else -> null
     }
 }

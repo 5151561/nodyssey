@@ -4,13 +4,14 @@ import io.github.nodyssey.core.NodeSeekSite
 import io.github.nodyssey.core.net.JsonApi
 import io.github.nodyssey.core.net.NodeSeekJsonClient
 import io.github.plaza.core.TimeFormat
+import io.github.plaza.core.net.SiteError
+import io.github.plaza.core.net.SiteException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -158,7 +159,6 @@ data class ForumNotification(
 class NotificationRepository(
     private val jsonSource: JsonApi,
 ) {
-    private val json = Json { ignoreUnknownKeys = true }
 
     /**
      * The unread badges, as one value the whole app reads.
@@ -173,11 +173,15 @@ class NotificationRepository(
     val counts: StateFlow<NotificationCounts> = _counts.asStateFlow()
 
     suspend fun refreshCounts(): NotificationCounts {
-        val root = json.parseToJsonElement(jsonSource.getJson(NodeSeekJsonClient.PATH_UNREAD_COUNT))
+        val root = parseReadAnswer(jsonSource.getJson(NodeSeekJsonClient.PATH_UNREAD_COUNT), sessionRequired = true)
+        val replies = root.count("reply", "replyCount")
+        val mentions = root.count("atMe", "at_me", "mention")
+        val messages = root.count("message", "messages", "msg")
+        if (replies == null && mentions == null && messages == null) throw SiteException(SiteError.Unparsable)
         return NotificationCounts(
-            replies = root.count("reply", "replyCount"),
-            mentions = root.count("atMe", "at_me", "mention"),
-            messages = root.count("message", "messages", "msg"),
+            replies = replies ?: 0,
+            mentions = mentions ?: 0,
+            messages = messages ?: 0,
             // Carried, not re-read: `unread-count` answers per group and knows nothing about which
             // of them are the same comment. Only a merged load discovers that, and dropping the
             // number here would make the badge jump every time anything asked for the counts.
@@ -272,12 +276,13 @@ class NotificationRepository(
     suspend fun notifications(category: NotificationCategory): List<ForumNotification> {
         val endpoint = category.endpoint ?: return emptyList()
         val root =
-            json.parseToJsonElement(
+            parseReadAnswer(
                 jsonSource.getJson(NodeSeekJsonClient.notificationListPath(endpoint)),
+                sessionRequired = true,
             )
-        val rows =
-            root.findObjectArray("replyList", "atList", "msgArray", "notifications", "list", "data")
-        return rows.orEmpty().mapIndexed { index, item -> item.toNotification(category, index) }
+        val field = if (category == NotificationCategory.REPLIES) "replyList" else "atList"
+        val rows = root.inboxRows(field, "notifications", "list", "data")
+        return rows.mapIndexed { index, item -> item.toNotification(category, index) }
     }
 
     /**
@@ -364,13 +369,13 @@ internal fun markViewedBody(
     }.toString()
 
 /** The counts endpoint sometimes nests its numbers one level down; zero is the honest default. */
-private fun JsonElement.count(vararg names: String): Int {
-    val objectValue = this as? JsonObject ?: return 0
+private fun JsonElement.count(vararg names: String): Int? {
+    val objectValue = this as? JsonObject ?: return null
     objectValue.int(*names)?.let { return it }
     objectValue.values.forEach { child ->
         (child as? JsonObject)?.int(*names)?.let { return it }
     }
-    return 0
+    return null
 }
 
 private fun JsonObject.toNotification(

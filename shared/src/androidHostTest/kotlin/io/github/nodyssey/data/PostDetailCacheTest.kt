@@ -4,9 +4,16 @@ import io.github.nodyssey.data.local.NodeSeekDatabase
 import io.github.nodyssey.data.local.RichContentJson
 import io.github.nodyssey.data.local.toEntity
 import io.github.nodyssey.data.local.toSnapshot
+import io.github.nodyssey.data.session.SessionState
 import io.github.nodyssey.model.TitleKeywordKind
+import io.github.plaza.core.net.SiteError
+import io.github.plaza.core.net.SiteException
 import io.github.plaza.core.richtext.InlineNode
 import io.github.plaza.core.richtext.RichNode
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -32,6 +39,50 @@ class PostDetailCacheTest {
     fun setUp() {
         database = inMemoryDatabase()
         repository = OfflineFirstPostRepository(database, remote, clock)
+    }
+
+    @Test
+    fun `an authenticated page finishing after sign out cannot repopulate Room`() = runTest {
+        repository.reconcileSession(true, 7)
+        assertPendingPageDiscarded { repository.clearSessionData() }
+    }
+
+    @Test
+    fun `a pending guest page cannot become fresh again after login`() = runTest {
+        repository.prepareSession(SessionState(), initial = true)
+        assertPendingPageDiscarded {
+            repository.prepareSession(SessionState(isSignedIn = true, fingerprint = 7, generation = 1), initial = false)
+        }
+    }
+
+    private suspend fun CoroutineScope.assertPendingPageDiscarded(transition: suspend () -> Unit) {
+        val gate = CompletableDeferred<Unit>()
+        remote.gate = gate
+        val request = async(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                repository.refreshThread(42, 1)
+                null
+            } catch (failure: SiteException) {
+                failure.error
+            }
+        }
+        assertEquals(listOf(42L to 1), remote.detailRequests)
+        transition()
+        gate.complete(Unit)
+        assertEquals(SiteError.SessionUnrecognised, request.await())
+        assertNull(repository.thread(42).first())
+    }
+
+    @Test
+    fun `a second screen observing the same login cannot expire the page just refreshed`() = runTest {
+        repository.prepareSession(SessionState(), initial = true)
+        repository.refreshThread(42, 1)
+        val signedIn = SessionState(isSignedIn = true, fingerprint = 7, generation = 1)
+        repository.prepareSession(signedIn, initial = false)
+        assertFalse(repository.isThreadFresh(42))
+        repository.refreshThread(42, 1)
+        repository.prepareSession(signedIn, initial = false)
+        assertTrue(repository.isThreadFresh(42))
     }
 
     @After

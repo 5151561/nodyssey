@@ -8,6 +8,8 @@ import androidx.paging.PagingConfig
 import androidx.paging.PagingData
 import androidx.paging.map
 import io.github.nodyssey.core.NodeSeekSite
+import io.github.nodyssey.core.net.ForumReads
+import io.github.nodyssey.data.diagnostics.PostReadDiagnostics
 import io.github.nodyssey.data.local.CacheSessionEntity
 import io.github.nodyssey.data.local.CommentEntity
 import io.github.nodyssey.data.local.FeedPostRow
@@ -18,6 +20,7 @@ import io.github.nodyssey.data.local.ReadingPositionEntity
 import io.github.nodyssey.data.local.ThreadSnapshotDecoder
 import io.github.nodyssey.data.local.toSummary
 import io.github.nodyssey.data.local.writeTransaction
+import io.github.nodyssey.data.session.SessionState
 import io.github.nodyssey.data.settings.SettingsRepository
 import io.github.nodyssey.model.FeedSort
 import io.github.nodyssey.model.PostDetail
@@ -32,6 +35,7 @@ import io.github.plaza.core.net.SiteException
 import io.github.plaza.core.runCatchingExceptCancellation
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
@@ -39,6 +43,8 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * One row as the list renders it: the post, plus what the user has already seen of it.
@@ -200,6 +206,12 @@ interface PostRepository {
         isSignedIn: Boolean,
         fingerprint: Int,
     ): Boolean
+
+    /** All open destinations observe the same generation. Expire the previous snapshot once. */
+    suspend fun prepareSession(state: SessionState, initial: Boolean) {
+        val cleared = reconcileSession(state.isSignedIn, state.fingerprint)
+        if (!initial && state.isSignedIn && !cleared) invalidateCaches()
+    }
 
     /** The cached thread, emitting null until page 1 has ever been fetched. */
     fun thread(postId: Long): Flow<ThreadSnapshot?>
@@ -382,7 +394,24 @@ class OfflineFirstPostRepository(
      * emits from another thread, and `runTest` then observes a screen that has not updated yet.
      */
     private val dispatchers: AppDispatchers = AppDispatchers(),
+    private val reads: ForumReads = ForumReads(),
+    private val diagnostics: PostReadDiagnostics = PostReadDiagnostics(),
 ) : PostRepository {
+    private val cacheVersion = MutableStateFlow(Any())
+    private val sessionLock = Mutex()
+    private var reconciled: SessionState? = null
+
+    // Capture before I/O and check under Room's writer lock, shared with every cache clear.
+    private fun guardWrite(): () -> Unit {
+        val version = cacheVersion.value
+        val generation = reads.current()
+        return {
+            if (cacheVersion.value !== version || reads.current() !== generation) {
+                throw SiteException(SiteError.SessionUnrecognised)
+            }
+        }
+    }
+
     override fun feed(
         categorySlug: String?,
         sort: FeedSort,
@@ -425,15 +454,6 @@ class OfflineFirstPostRepository(
         if (normalized.isEmpty()) return flowOf(emptyLoadedPagingData())
         val feedKey = searchFeedKeyFor(normalized, categorySlug, sort)
         return pagedFeed(feedKey) { page ->
-            // Swept on the first page only, which is where a refresh always starts: appends have
-            // nothing to sweep, and doing it here rather than at submit time keeps it on the
-            // mediator's dispatcher, inside the load that is about to write the replacement.
-            if (page == FeedRemoteMediator.FIRST_PAGE) {
-                database.writeTransaction {
-                    database.feedDao().clearOtherSearchFeeds(SEARCH_FEED_KEY_PREFIX, feedKey)
-                    database.feedDao().clearOtherSearchRemoteKeys(SEARCH_FEED_KEY_PREFIX, feedKey)
-                }
-            }
             remote.loadSearch(normalized, page, categorySlug, sort)
         }
     }
@@ -460,6 +480,7 @@ class OfflineFirstPostRepository(
                     database = database,
                     clock = clock,
                     startPage = startPage,
+                    guardWrite = ::guardWrite,
                     loadPage = loadPage,
                 ),
                 pagingSourceFactory = { database.feedDao().pagingSource(feedKey, includeBlocked) },
@@ -475,8 +496,11 @@ class OfflineFirstPostRepository(
     }
 
     override suspend fun invalidateCaches() {
-        database.feedDao().expireAllFeeds()
-        database.postDetailDao().expireAllThreads()
+        database.writeTransaction {
+            cacheVersion.value = Any()
+            database.feedDao().expireAllFeeds()
+            database.postDetailDao().expireAllThreads()
+        }
     }
 
     override suspend fun clearSessionData() {
@@ -503,6 +527,15 @@ class OfflineFirstPostRepository(
         }
     }
 
+    override suspend fun prepareSession(state: SessionState, initial: Boolean) {
+        sessionLock.withLock {
+            val previous = reconciled
+            if (previous != null && previous.generation >= state.generation) return
+            super.prepareSession(state, initial && previous == null)
+            reconciled = state
+        }
+    }
+
     override suspend fun reconcileSession(
         isSignedIn: Boolean,
         fingerprint: Int,
@@ -523,6 +556,7 @@ class OfflineFirstPostRepository(
         }
 
     private suspend fun clearPostData() {
+        cacheVersion.value = Any()
         // Positions reference posts, and comments reference details. Clear owners only after their
         // membership rows so foreign-key enforcement never observes an invalid graph.
         database.feedDao().clearAllFeedPositions()
@@ -561,36 +595,43 @@ class OfflineFirstPostRepository(
         page: Int,
         replacesWindow: Boolean,
     ) {
+        val checkWrite = guardWrite()
+        var offline = false
         val fetched =
             runCatchingExceptCancellation { remote.loadDetail(postId, page) to clock.nowMillis() }
                 .recoverCatching { thrown ->
                     val stored = storedPageFor(postId, page, thrown) ?: throw thrown
+                    offline = true
                     stored.detail to stored.downloadedAtMillis
                 }.getOrThrow()
         val (detail, cachedAtMillis) = fetched
-        database.postDetailDao().saveThreadPage(
-            postId = postId,
-            title = detail.title,
-            body = detail.body,
-            totalPages = detail.totalPages,
-            page = page,
-            comments =
-            detail.comments.mapIndexed { position, content ->
-                CommentEntity(
-                    postId = postId,
-                    page = page,
-                    position = position,
-                    content = content,
-                )
-            },
-            nowMillis = cachedAtMillis,
-            replacesWindow = replacesWindow,
-            collected = detail.collected,
-            collectionCount = detail.collectionCount,
-            isAwarded = detail.isAwarded,
-        )
-        database.postDetailDao().trimTo(MAX_CACHED_THREADS)
-        rememberFromPage(detail)
+        database.writeTransaction {
+            checkWrite()
+            database.postDetailDao().saveThreadPage(
+                postId = postId,
+                title = detail.title,
+                body = detail.body,
+                totalPages = detail.totalPages,
+                page = page,
+                comments =
+                detail.comments.mapIndexed { position, content ->
+                    CommentEntity(
+                        postId = postId,
+                        page = page,
+                        position = position,
+                        content = content,
+                    )
+                },
+                nowMillis = cachedAtMillis,
+                replacesWindow = replacesWindow,
+                collected = detail.collected,
+                collectionCount = detail.collectionCount,
+                isAwarded = detail.isAwarded,
+            )
+            database.postDetailDao().trimTo(MAX_CACHED_THREADS)
+            rememberFromPage(detail)
+        }
+        if (offline) diagnostics.usedOfflineCopy()
     }
 
     /**

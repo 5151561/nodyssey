@@ -130,6 +130,8 @@ data class PageMarkers(
     val rateLimit: List<String>,
     /** Left at the default unless a site fronts itself with something other than Cloudflare. */
     val challenge: List<String> = CLOUDFLARE_CHALLENGE_MARKERS,
+    val searchPath: String? = null,
+    val shortQuery: List<String> = emptyList(),
 )
 
 /**

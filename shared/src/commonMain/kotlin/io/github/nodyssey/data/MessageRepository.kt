@@ -7,7 +7,6 @@ import io.github.plaza.core.TimeFormat
 import io.github.plaza.core.net.SiteError
 import io.github.plaza.core.net.SiteException
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
@@ -118,11 +117,7 @@ class NetworkMessageRepository(
 
     override suspend fun conversations(): List<MessageConversation> {
         val body = jsonApi.getJson(NodeSeekJsonClient.messageListPath(), REFERER)
-        val rows =
-            json
-                .parseToJsonElement(body)
-                .findObjectArray(PREFERRED_LIST_KEYS)
-                .mapNotNull { element -> (element as? JsonObject)?.toRawMessage() }
+        val rows = parseReadAnswer(body, sessionRequired = true).messageRows(PREFERRED_LIST_KEYS)
         /*
          * Each row names both ends of a conversation and neither is labelled "the other person", so
          * the counterparty is whichever uid is not ours — the same reduction `notification.js` does.
@@ -146,13 +141,11 @@ class NetworkMessageRepository(
                 path = NodeSeekJsonClient.messageThreadPath(uid),
                 referer = NodeSeekSite.BASE_URL + NodeSeekSite.messageThreadWebPath(uid),
             )
-        val root = json.parseToJsonElement(body) as? JsonObject
+        val root = parseReadAnswer(body, sessionRequired = true) as? JsonObject
             ?: throw SiteException(SiteError.Unparsable)
         val header = root["talkTo"] as? JsonObject
         val messages =
-            root
-                .findObjectArray(PREFERRED_THREAD_KEYS)
-                .mapNotNull { element -> (element as? JsonObject)?.toRawMessage() }
+            root.messageRows(PREFERRED_THREAD_KEYS)
                 .sortedBy { it.createdAtMillis ?: 0L }
         return MessageThread(
             uid = uid,
@@ -340,18 +333,11 @@ private fun JsonObject.toRawMessage(): RawMessage? {
     )
 }
 
-private fun JsonElement.findObjectArray(preferred: List<String>): JsonArray {
-    if (this is JsonArray && any { it is JsonObject }) return this
-    if (this !is JsonObject) return JsonArray(emptyList())
-    preferred.forEach { key ->
-        val found = this[key]?.findObjectArray(preferred) ?: return@forEach
-        if (found.isNotEmpty()) return found
-    }
-    values.forEach { child ->
-        val found = child.findObjectArray(preferred)
-        if (found.isNotEmpty()) return found
-    }
-    return JsonArray(emptyList())
+private fun JsonElement.messageRows(keys: List<String>): List<RawMessage> {
+    val rows = inboxRows(*keys.toTypedArray())
+    val messages = rows.mapNotNull { it.toRawMessage() }
+    if (messages.isEmpty() && rows.isNotEmpty()) throw SiteException(SiteError.Unparsable)
+    return messages
 }
 
 private fun JsonObject.boolean(vararg names: String): Boolean? {

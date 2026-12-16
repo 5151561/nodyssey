@@ -31,9 +31,9 @@ class SiteHtmlClient(
 
     /** Returns the page body, or throws [SiteException] describing why it is unusable. */
     override suspend fun getHtml(path: String): String = withContext(dispatchers.io) {
-        val response = transport.execute(pageRequest(path))
-        val url = absoluteUrl(path) ?: error("Invalid path: $path")
-        challengeDetector.detect(response.body, response.code, response.headers, url)?.let { failure ->
+        val request = pageRequest(path)
+        val response = transport.execute(request)
+        challengeDetector.detect(response.body, response.code, response.headers, request.url)?.let { failure ->
             throw SiteException(failure)
         }
         response.body
@@ -41,7 +41,11 @@ class SiteHtmlClient(
 
     override suspend fun resolveRedirect(path: String): String? = withContext(dispatchers.io) {
         val requestedUrl = absoluteUrl(path) ?: error("Invalid path: $path")
-        transport.execute(pageRequest(path)).url.takeIf { it != requestedUrl }
+        val response = transport.execute(pageRequest(path))
+        val failure = challengeDetector.detect(response.body, response.code, response.headers, requestedUrl)
+        // A redirect lookup needs only the destination, so a successful empty body is usable.
+        if (failure != null && failure != SiteError.Unparsable) throw SiteException(failure)
+        return@withContext response.url.takeIf { it != requestedUrl }
     }
 
     private fun pageRequest(path: String): HttpRequest =

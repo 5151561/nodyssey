@@ -10,6 +10,7 @@ import io.github.nodyssey.core.net.checkApiAnswer
 import io.github.nodyssey.model.FeedSort
 import io.github.plaza.core.AppClock
 import io.github.plaza.core.AppDispatchers
+import io.github.plaza.core.net.ChallengeDetector
 import io.github.plaza.core.net.HttpBody
 import io.github.plaza.core.net.HttpRequest
 import io.github.plaza.core.net.HttpTransport
@@ -311,9 +312,10 @@ class DefaultPostComposerRepository(
                 ),
             )
         val response = runCatchingExceptCancellation { transport.execute(request) }.getOrNull() ?: return null
-        if (!response.isSuccessful) return null
+        val detector = ChallengeDetector(NodeSeekSite.CONFIG.markers)
+        if (detector.detect(response.body, response.code, response.headers, request.url) != null) return null
         return runCatching {
-            PostListParser.parse(response.body, page = 1).posts.firstOrNull { post ->
+            PostListParser.parsePage(response.body, page = 1).posts.firstOrNull { post ->
                 post.title == submission.title.trim() && post.categorySlug == submission.boardSlug
             }?.postId
         }.getOrNull()

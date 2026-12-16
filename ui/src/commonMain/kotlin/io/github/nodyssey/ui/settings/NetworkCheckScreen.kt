@@ -75,6 +75,8 @@ import io.github.nodyssey.ui.resources.network_check_metered
 import io.github.nodyssey.ui.resources.network_check_no
 import io.github.nodyssey.ui.resources.network_check_os
 import io.github.nodyssey.ui.resources.network_check_pending
+import io.github.nodyssey.ui.resources.network_check_post_read_counts
+import io.github.nodyssey.ui.resources.network_check_post_reads
 import io.github.nodyssey.ui.resources.network_check_proxy
 import io.github.nodyssey.ui.resources.network_check_proxy_forum_only
 import io.github.nodyssey.ui.resources.network_check_proxy_local
@@ -440,6 +442,12 @@ private fun environmentSection(environment: NetworkEnvironment): CheckSection {
             ),
             // The jar, for the reports this screen cannot otherwise answer. Never flagged: a reader
             // who is not signed in is not in an error state, and a red row here would say they were.
+            CheckLine(
+                label = stringResource(Res.string.network_check_post_reads),
+                value = with(environment.session.postReads) {
+                    stringResource(Res.string.network_check_post_read_counts, transport, refused, parsing, offline)
+                },
+            ),
             CheckLine(
                 label = stringResource(Res.string.network_check_session),
                 value = yesNo(environment.session.signedIn),

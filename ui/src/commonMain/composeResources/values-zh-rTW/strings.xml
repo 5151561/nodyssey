@@ -485,6 +485,8 @@
     <string name="network_check_doh_off">關閉</string>
     <string name="network_check_custom_tab_app">連結開啟方式</string>
     <string name="network_check_default_browser">預設瀏覽器</string>
+    <string name="network_check_post_reads">本次啟動以來的貼文讀取</string>
+    <string name="network_check_post_read_counts">網路失敗 %1$d · 站點拒絕 %2$d · 解析失敗 %3$d · 使用離線副本 %4$d</string>
     <string name="network_check_session">本機登入狀態</string>
     <string name="network_check_clearance">人機驗證憑據</string>
     <string name="network_check_cookie_names">Cookie 名稱</string>

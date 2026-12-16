@@ -68,10 +68,27 @@
 
 ### 1.4 数据层不产生用户可见文案
 
-`NodeSeekError` 是密封接口，**不带任何字符串**。文案在 `res/values/strings.xml`，
-由 `NodeSeekError.message()` 一个地方翻译。
+`SiteError` 表示失败原因，`SiteException` 可以附带服务端原因或诊断信息。
+`:ui` 中的 `StatusStates` 和 `SiteErrorRecovery` 负责本地化提示和恢复操作。
 
-早期版本把中文错误消息写在 `NodeSeekException` 里，等于把 UI 语言硬编码进了网络层，且无法本地化。
+### 1.5 一次论坛读取经过哪些检查
+
+1. 两个平台把同一个 `SessionRepository.reads` 交给 `ForumTransport` 和
+   `OfflineFirstPostRepository`。同一会话内，请求头和 URL 都相同、没有请求体的并发 GET
+   共用一次请求。最后一个调用者取消时中止请求，完成后不复用结果。写请求单独发送。
+   写请求返回后，新读取不会加入此前的请求。会话切换时，仍在等待的调用方收到会话失效错误。
+2. `RetryingTransport` 只重试 502–504 的 GET，遇到验证页立即停止。每次实际尝试都经过
+   请求策略，搜索首发无需等待，后续尝试至少间隔两秒。每次尝试单独签名并处理 Cookie。
+3. `accessFailure` 统一判定验证、429 和 401。HTML、JSON 和重定向各自检查剩余响应。
+   论坛外框不能抵消 HTTP 错误。搜索词过短的 404 和私有帖的 404 分别保留具体原因。
+4. 板块、搜索和帖子详情各自确认内容结构。分页器明确标出的当前页必须与请求一致。
+   首楼只在第一页要求出现。空搜索可以没有列表，
+   但必须有对应的空结果提示。通知和私信区分空数组、缺失数组和明确的业务拒绝。
+5. 列表和详情在发请求前记录会话与缓存版本，进入 Room 写事务后复核。搜索结果替换和旧搜索清理
+   在同一事务内完成。追加时复核分页键，丢弃已被替换的搜索结果。退出时先暂停新读取并取消
+   在途读取，再清理缓存和 Cookie。
+6. `PostReadDiagnostics` 在内存中累计帖子读取的网络失败、站点拒绝、解析失败及离线副本使用次数。
+   Android 网络自检展示进程启动以来的次数。一次读取失败后成功回退会分别计入失败和回退。
 
 ---
 
@@ -228,14 +245,14 @@
   在用户还在勾 Cloudflare 勾选框时这么做，等于朝一个进行中的挑战打一串非浏览器流量，
   能把一个本来能过的挑战变成过不去的。同理，`cf_chl_*` 这类挑战中间态 cookie
   必须排除在 fingerprint 之外（`isCloudflareNoise`，`cf_clearance` 例外）。
-- **会话变化后必须先 `PostRepository.invalidateCaches()` 再重建 Pager。** 顺序反了，
+- **会话变化后先调用 `PostRepository.prepareSession()`，再重建 Pager。** 列表和详情共享同一代的缓存处理结果。顺序反了，
   `FeedRemoteMediator.initialize()` 会返回 `SKIP_INITIAL_REFRESH`，
   刚登录的用户会继续读未登录时抓的那份列表——这个 bug 真实存在过，
   由 `PostListViewModelTest.signing in refetches the feed instead of serving the signed-out cache` 覆盖。
 - **判断"是否登录"靠 cookie 名，是全项目唯一一处猜测。** 因此 `fingerprint`（决定是否刷新的信号）
   刻意不依赖名字：名字猜错只会让"我的"页面的文案不对，内容照样会重新加载。
 - **认证缓存带持久化会话标记。** `cache_session` 记录缓存是否可能来自登录态以及 Cookie
-  fingerprint；列表或详情从 Room 读取前必须先 `reconcileSession`。退出、Cookie 过期或切换账号时，
+  fingerprint。列表或详情通过 `prepareSession` 统一触发 `reconcileSession`。退出、Cookie 过期或切换账号时，
   帖子列表、详情和已读标记在一个事务中清除，版块与设置保留。这样进程恢复也不会先闪出旧账号内容。
 - **内置 WebView 不是通用浏览器。** 只允许 HTTPS 的 `nodeseek.com` / `www.nodeseek.com` 主页面；
   帖子外链、图片和跨域跳转交给系统 URI handler。WebView 显式关闭 file/content 访问和混合内容。

@@ -491,6 +491,8 @@
     <string name="network_check_doh_off">Off</string>
     <string name="network_check_custom_tab_app">Links open with</string>
     <string name="network_check_default_browser">Default browser</string>
+    <string name="network_check_post_reads">Post reads since launch</string>
+    <string name="network_check_post_read_counts">Network failures %1$d · Site refusals %2$d · Parse failures %3$d · Offline copies used %4$d</string>
     <string name="network_check_session">Session in the jar</string>
     <string name="network_check_clearance">Cloudflare clearance</string>
     <string name="network_check_cookie_names">Cookie names</string>

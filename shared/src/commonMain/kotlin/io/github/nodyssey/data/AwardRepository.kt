@@ -24,6 +24,6 @@ class NetworkAwardRepository(
 ) : AwardRepository {
     override suspend fun page(page: Int): PostListPage {
         val html = htmlSource.getHtml(NodeSeekSite.awardPath(page))
-        return withContext(dispatchers.default) { PostListParser.parse(html, page) }
+        return withContext(dispatchers.default) { PostListParser.parsePage(html, page) }
     }
 }

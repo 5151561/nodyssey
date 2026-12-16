@@ -42,6 +42,7 @@ class FeedRemoteMediator(
      * same way switching board or sort order does.
      */
     private val startPage: Int = FIRST_PAGE,
+    private val guardWrite: () -> () -> Unit = { {} },
     /**
      * How one page of this feed is fetched.
      *
@@ -105,11 +106,22 @@ class FeedRemoteMediator(
             }
 
         return try {
+            val checkWrite = guardWrite()
             val result = loadPage(page)
             val now = clock.nowMillis()
 
-            database.writeTransaction {
+            val installed = database.writeTransaction {
+                checkWrite()
                 val feedDao = database.feedDao()
+                // A replacement search or another pager may have retired this window during I/O.
+                if (loadType == LoadType.APPEND && feedDao.remoteKey(feedKey) != previousKey) {
+                    return@writeTransaction false
+                }
+                // Sweep only after a successful search, in the transaction that installs its replacement.
+                if (loadType == LoadType.REFRESH && feedKey.startsWith(SEARCH_FEED_KEY_PREFIX)) {
+                    feedDao.clearOtherSearchFeeds(SEARCH_FEED_KEY_PREFIX, feedKey)
+                    feedDao.clearOtherSearchRemoteKeys(SEARCH_FEED_KEY_PREFIX, feedKey)
+                }
                 if (loadType == LoadType.REFRESH) feedDao.clearFeed(feedKey)
 
                 val baseSortIndex = feedDao.nextSortIndex(feedKey)
@@ -146,9 +158,10 @@ class FeedRemoteMediator(
                 // Rows the cleared feed left behind are dropped here, inside the same transaction,
                 // so the table cannot grow without bound across refreshes.
                 if (loadType == LoadType.REFRESH) feedDao.deleteOrphanedPosts()
+                true
             }
 
-            MediatorResult.Success(endOfPaginationReached = !result.hasNextPage)
+            MediatorResult.Success(endOfPaginationReached = !installed || !result.hasNextPage)
         } catch (e: CancellationException) {
             // Paging cancels the mediator on refresh and on scope death. Reporting that as an error
             // would render a failure the user never caused — the same bug the ViewModels already

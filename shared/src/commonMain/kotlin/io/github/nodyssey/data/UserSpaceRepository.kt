@@ -9,7 +9,6 @@ import io.github.plaza.core.AppDispatchers
 import io.github.plaza.core.net.SiteError
 import io.github.plaza.core.net.SiteException
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 
 /** A thread as it appears in a space tab: the user's own topics, or a row of their collections. */
@@ -71,7 +70,6 @@ class NetworkUserSpaceRepository(
     private val jsonSource: JsonSource,
     private val dispatchers: AppDispatchers,
 ) : UserSpaceRepository {
-    private val json = Json { ignoreUnknownKeys = true }
 
     override suspend fun topics(uid: Long, page: Int): SpacePage<SpacePost> =
         load(
@@ -109,9 +107,7 @@ class NetworkUserSpaceRepository(
     ): SpacePage<T> {
         val body = jsonSource.getJson(path = path, referer = referer)
         return withContext(dispatchers.default) {
-            val root =
-                runCatching { json.parseToJsonElement(body) }
-                    .getOrElse { throw SiteException(SiteError.Unparsable, it) }
+            val root = parseReadAnswer(body, sessionRequired = path.startsWith("/api/statistics/"))
             val rows = root.findObjectArray(*arrayNames)
             // An empty array is a real answer ("no topics yet"); no array at all means we guessed the
             // payload shape wrong, and pretending that is an empty list would hide the mismatch.

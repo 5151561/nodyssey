@@ -9,6 +9,7 @@ import io.github.nodyssey.core.net.AppProxyAuthenticator
 import io.github.nodyssey.core.net.AppProxySelector
 import io.github.nodyssey.core.net.AppSocksAuthenticator
 import io.github.nodyssey.core.net.DynamicSignTransport
+import io.github.nodyssey.core.net.ForumTransport
 import io.github.nodyssey.core.net.LiveProxyConfig
 import io.github.nodyssey.core.net.NodeSeekJsonClient
 import io.github.nodyssey.core.net.dnsOverHttpsResolvers
@@ -72,6 +73,7 @@ import io.github.nodyssey.data.composer.PostEditor
 import io.github.nodyssey.data.diagnostics.BrowserIdentities
 import io.github.nodyssey.data.diagnostics.NetworkDiagnostics
 import io.github.nodyssey.data.diagnostics.OkHttpNetworkDiagnostics
+import io.github.nodyssey.data.diagnostics.PostReadDiagnostics
 import io.github.nodyssey.data.diagnostics.SessionSummary
 import io.github.nodyssey.data.dns.DataStoreDohSettings
 import io.github.nodyssey.data.dns.DohCapabilities
@@ -120,7 +122,6 @@ import io.github.plaza.core.net.BrowserHeadersInterceptor
 import io.github.plaza.core.net.CookieScrubbingTransport
 import io.github.plaza.core.net.CrossOriginRefererInterceptor
 import io.github.plaza.core.net.OkHttpTransport
-import io.github.plaza.core.net.RetryingTransport
 import io.github.plaza.core.net.SessionCookies
 import io.github.plaza.core.net.SiteHtmlClient
 import io.github.plaza.core.net.UserAgent
@@ -352,6 +353,7 @@ class DefaultAppContainer(
                     hasClearance = state.hasClearance,
                     cookieNames = sessionCookies.cookieNames(),
                     webView = appContext.webViewProvider(),
+                    postReads = postReads.snapshot(),
                 )
             },
             dispatchers = dispatchers,
@@ -435,12 +437,15 @@ class DefaultAppContainer(
      */
     private val transport by lazy {
         // Retry sits outside the signature: a retried vote is signed once and sent once, because
-        // [RetryingTransport] never repeats a write.
-        RetryingTransport(
+        // [ForumTransport] never repeats a write.
+        ForumTransport(
             DynamicSignTransport(
                 CookieScrubbingTransport(OkHttpTransport(okHttpClient), sessionCookies),
                 userAgent.value,
             ),
+            sessionRepository.reads,
+            dispatchers,
+            clock,
         )
     }
 
@@ -455,7 +460,8 @@ class DefaultAppContainer(
     /** The offline-first SSOT. Everything below reads from it; only the data sources write to it. */
     private val database by lazy { createNodeSeekDatabase(appContext) }
 
-    private val remotePosts by lazy { NetworkPostDataSource(htmlClient, dispatchers, clock) }
+    private val postReads = PostReadDiagnostics()
+    private val remotePosts by lazy { NetworkPostDataSource(htmlClient, dispatchers, postReads) }
 
     override val backgroundAlerts: BackgroundAlertChecker by lazy {
         BackgroundAlertChecker(
@@ -480,6 +486,8 @@ class DefaultAppContainer(
             offlineLibrary as? OfflineThreadReader,
             collectedPostMetaStore,
             dispatchers = dispatchers,
+            reads = sessionRepository.reads,
+            diagnostics = postReads,
         )
     }
 

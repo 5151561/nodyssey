@@ -109,10 +109,7 @@ class PostDetailViewModel(
         // the first entry composed after process death, so relying on the list ViewModel to do this
         // would allow an authenticated snapshot to flash on a signed-out cold start.
         viewModelScope.launch {
-            repository.reconcileSession(
-                isSignedIn = session.value.isSignedIn,
-                fingerprint = session.value.fingerprint,
-            )
+            repository.prepareSession(session.value, initial = true)
             // Asked here, and before the collection below, because that collection marks the thread
             // read and moves the very baseline this compares against. Read afterwards it would
             // answer "no new replies" for the thread whose badge the reader had just tapped.
@@ -207,12 +204,7 @@ class PostDetailViewModel(
             .distinctUntilChangedBy { it.generation }
             .drop(1)
             .onEach { sessionState ->
-                val cleared =
-                    repository.reconcileSession(
-                        isSignedIn = sessionState.isSignedIn,
-                        fingerprint = sessionState.fingerprint,
-                    )
-                if (sessionState.isSignedIn && !cleared) repository.invalidateCaches()
+                repository.prepareSession(sessionState, initial = false)
                 refresh()
                 loadAuthorProfileIfNeeded(_uiState.value.body?.authorUid)
             }.launchIn(viewModelScope)

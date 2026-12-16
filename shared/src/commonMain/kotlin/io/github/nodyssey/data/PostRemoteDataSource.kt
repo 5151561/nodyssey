@@ -5,14 +5,16 @@ import io.github.nodyssey.core.html.PostDetailParser
 import io.github.nodyssey.core.html.PostListParser
 import io.github.nodyssey.core.html.PostSourceParser
 import io.github.nodyssey.core.html.SearchParser
+import io.github.nodyssey.data.diagnostics.PostReadDiagnostics
 import io.github.nodyssey.model.FeedSort
 import io.github.nodyssey.model.PostDetail
 import io.github.nodyssey.model.PostListPage
 import io.github.nodyssey.model.PostSource
-import io.github.plaza.core.AppClock
 import io.github.plaza.core.AppDispatchers
-import io.github.plaza.core.net.MinIntervalGate
+import io.github.plaza.core.net.SiteError
+import io.github.plaza.core.net.SiteException
 import io.github.plaza.core.net.SiteHtmlClient
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 
 /**
@@ -62,57 +64,38 @@ interface PostRemoteDataSource {
 class NetworkPostDataSource(
     private val client: SiteHtmlClient,
     private val dispatchers: AppDispatchers,
-    clock: AppClock = AppClock.System,
+    private val diagnostics: PostReadDiagnostics = PostReadDiagnostics(),
 ) : PostRemoteDataSource {
-    /**
-     * The site's published throttle, honoured on our side instead of discovered as a 429.
-     *
-     * Only search is gated. Board and post pages have never answered 429, and spacing them would
-     * slow ordinary scrolling for a limit that does not apply to them.
-     */
-    private val searchGate = MinIntervalGate(SEARCH_MIN_INTERVAL_MILLIS, clock)
-
-    override suspend fun loadList(
-        categorySlug: String?,
-        page: Int,
-        sort: FeedSort,
-    ): PostListPage {
-        val html = client.getHtml(NodeSeekSite.listPath(categorySlug, page, sort))
-        // Parsing an 80 KB page is real CPU work and must never land on the main thread.
-        return withContext(dispatchers.default) { PostListParser.parse(html, page) }
+    private suspend fun <T> readPage(path: String, parse: (String) -> T): T = diagnostics.record {
+        val html = client.getHtml(path)
+        withContext(dispatchers.default) {
+            try {
+                parse(html)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: SiteException) {
+                throw e
+            } catch (e: Exception) {
+                throw SiteException(SiteError.Unparsable, e)
+            }
+        }
     }
+
+    override suspend fun loadList(categorySlug: String?, page: Int, sort: FeedSort): PostListPage =
+        readPage(NodeSeekSite.listPath(categorySlug, page, sort)) { PostListParser.parsePage(it, page) }
 
     override suspend fun loadSearch(
         query: String,
         page: Int,
         categorySlug: String?,
         sort: FeedSort,
-    ): PostListPage {
-        val html =
-            searchGate.spaced {
-                client.getHtml(NodeSeekSite.postSearchPath(query.trim(), page, categorySlug, sort))
-            }
-        return withContext(dispatchers.default) { SearchParser.parsePosts(html, page) }
+    ): PostListPage = readPage(NodeSeekSite.postSearchPath(query.trim(), page, categorySlug, sort)) {
+        SearchParser.parsePosts(it, page)
     }
 
-    override suspend fun loadDetail(
-        postId: Long,
-        page: Int,
-    ): PostDetail {
-        val html = client.getHtml(NodeSeekSite.postPath(postId, page))
-        return withContext(dispatchers.default) { PostDetailParser.parse(html, postId, page) }
-    }
+    override suspend fun loadDetail(postId: Long, page: Int): PostDetail =
+        readPage(NodeSeekSite.postPath(postId, page)) { PostDetailParser.parse(it, postId, page, validatePage = true) }
 
-    override suspend fun loadSource(
-        postId: Long,
-        page: Int,
-    ): PostSource? {
-        val html = client.getHtml(NodeSeekSite.postPath(postId, page))
-        return withContext(dispatchers.default) { PostSourceParser.parse(html, postId) }
-    }
-
-    companion object {
-        /** `/search` answers a second request inside two seconds with 429; see [MinIntervalGate]. */
-        const val SEARCH_MIN_INTERVAL_MILLIS = 2_000L
-    }
+    override suspend fun loadSource(postId: Long, page: Int): PostSource? =
+        readPage(NodeSeekSite.postPath(postId, page)) { PostSourceParser.parse(it, postId) }
 }
