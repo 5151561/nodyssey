@@ -2,6 +2,14 @@
   "schema": 1,
   "versions": [
     {
+      "versionName": "1.2.24-dev.1",
+      "tag": "v1.2.24-dev.1",
+      "publishedOn": "2026-12-17",
+      "preRelease": true,
+      "releaseUrl": "https://github.com/5151561/nodyssey/releases/tag/v1.2.24-dev.1",
+      "notes": "测试版，由 tag `v1.2.24-dev.1` 构建。不是正式版本，可能不稳定。\n\n### 新增\n\n- 主题支持 Plaza 经典和夜航两套外观，并可单独搭配配色、字体与圆角、首页帖子布局和设置分组。应用整套主题也可保留自选配色。\n\n### 修复\n\n- 修复在正文和表格中长按链接时无法选词、松手后误打开链接的问题。\n- 修复部分 403 错误、登录失效和 Cloudflare 验证被误判的问题。\n- 修复切换会话和加载分页时可能读到旧缓存的问题。\n\n**Full Changelog**: https://github.com/5151561/nodyssey/compare/v1.2.23.1...v1.2.24-dev.1"
+    },
+    {
       "versionName": "1.2.23.1",
       "tag": "v1.2.23.1",
       "publishedOn": "2026-12-15",

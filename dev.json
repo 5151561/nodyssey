@@ -1,15 +1,15 @@
 {
   "schema": 1,
   "channel": "dev",
-  "versionName": "1.2.23.1",
-  "tag": "v1.2.23.1",
-  "publishedOn": "2026-12-15",
-  "notes": "### 修复\n\n- 修复帖子正文中列表项等位置的文字丢失。\n- 修复测评报告中的终端色块缩放时出现竖缝。\n\n\n**Full Changelog**: https://github.com/5151561/nodyssey/compare/v1.2.23...v1.2.23.1",
+  "versionName": "1.2.24-dev.1",
+  "tag": "v1.2.24-dev.1",
+  "publishedOn": "2026-12-17",
+  "notes": "测试版，由 tag `v1.2.24-dev.1` 构建。不是正式版本，可能不稳定。\n\n### 新增\n\n- 主题支持 Plaza 经典和夜航两套外观，并可单独搭配配色、字体与圆角、首页帖子布局和设置分组。应用整套主题也可保留自选配色。\n\n### 修复\n\n- 修复在正文和表格中长按链接时无法选词、松手后误打开链接的问题。\n- 修复部分 403 错误、登录失效和 Cloudflare 验证被误判的问题。\n- 修复切换会话和加载分页时可能读到旧缓存的问题。\n\n**Full Changelog**: https://github.com/5151561/nodyssey/compare/v1.2.23.1...v1.2.24-dev.1",
   "apk": {
-    "name": "nodyssey-v1.2.23.1.apk",
-    "url": "https://github.com/5151561/nodyssey/releases/download/v1.2.23.1/nodyssey-v1.2.23.1.apk",
-    "sizeBytes": 6253527,
-    "sha256": "388521c5b515db5221efed24b9926c0bfe550cb1290ac8c17f5920cf37958820"
+    "name": "nodyssey-v1.2.24-dev.1.apk",
+    "url": "https://github.com/5151561/nodyssey/releases/download/v1.2.24-dev.1/nodyssey-v1.2.24-dev.1.apk",
+    "sizeBytes": 6271435,
+    "sha256": "bc5c1f0175881ad4f3cf9c9b547cc7128fd0c5ef2511ac9bac4353107c3a2fcb"
   },
-  "releaseUrl": "https://github.com/5151561/nodyssey/releases/tag/v1.2.23.1"
+  "releaseUrl": "https://github.com/5151561/nodyssey/releases/tag/v1.2.24-dev.1"
 }
