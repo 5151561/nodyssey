@@ -15,7 +15,6 @@ import coil3.gif.GifDecoder
 import coil3.network.cachecontrol.CacheControlCacheStrategy
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.transitionFactory
-import coil3.svg.SvgDecoder
 import io.github.nodyssey.core.NodeSeekSite
 import io.github.nodyssey.data.offline.AndroidOfflineFileStore
 import io.github.nodyssey.data.offline.OfflineImageInterceptor
@@ -28,7 +27,7 @@ import io.github.nodyssey.image.ImageCallRouter
 import io.github.nodyssey.image.ImageNetworkPolicyInterceptor
 import io.github.nodyssey.notifications.NotificationChannels
 import io.github.nodyssey.notifications.NotificationPollScheduler
-import io.github.nodyssey.platform.CompatSvgParser
+import io.github.nodyssey.platform.AdaptiveSvgDecoderFactory
 import io.github.nodyssey.platform.hasValidatedUnmeteredNetwork
 import io.github.nodyssey.ui.settings.AndroidActiveSite
 import io.github.nodyssey.ui.settings.AndroidAppLanguage
@@ -122,6 +121,12 @@ open class NodysseyApp :
         // Warm the hot replay-1 mirror before the first image request arrives so memory-cache hits
         // do not wait on DataStore.
         imagesOnWifiOnly
+        // Warm Room and OkHttp on a single IO thread before MainActivity mounts so multiple
+        // startup repositories do not contend on SQLiteConnection.nativeOpen and the first feed
+        // refresh finds the HTTP client ready.
+        applicationScope.launch(Dispatchers.IO) {
+            container.warmUp()
+        }
         // Defer WorkManager initialization, update-client graph creation, and background schedulers
         // off the main thread so Application.onCreate() finishes before the first frame without
         // blocking on SQLite, JobScheduler, Keystore, or OkHttp construction.
@@ -236,12 +241,10 @@ open class NodysseyApp :
                 // `/avatar/<uid>.png` — the extension lies, the Content-Type does not. Without this
                 // decoder those all failed and every such user wore an initial instead.
                 //
-                // [CompatSvgParser] rather than the stock parser: the 测评 reports are SVG too, and
-                // they use CSS units, text properties, and modern system font stacks AndroidSVG
-                // never implemented. `renderToBitmap = false` keeps every SVG as a vector `Picture`
-                // instead of pre-rasterising to a fixed bitmap, so zooming in the image viewer stays
-                // sharp at every scale.
-                add(SvgDecoder.Factory(parser = CompatSvgParser(), renderToBitmap = false))
+                // [AdaptiveSvgDecoderFactory] rasterises fixed-size avatars to bitmaps once on the
+                // decode thread (avoiding per-frame RenderThread path tessellation while scrolling)
+                // and keeps larger SVGs such as 测评 reports as vector `Picture`s for sharp zoom.
+                add(AdaptiveSvgDecoderFactory())
                 // AVIF on the phones that cannot decode it themselves — a run of Huawei models ship
                 // no AV1 decoder, and every AVIF attachment on them is 图片加载失败 and nothing else.
                 // Ahead of the decoders below and of Coil's own because a factory only gets its turn

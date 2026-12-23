@@ -26,20 +26,26 @@ fun Modifier.fadingEndEdge(
     scrollState: ScrollState,
     length: Dp = 48.dp,
 ): Modifier =
-    graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-        .drawWithContent {
-            drawContent()
-            val edge = length.toPx()
-            val strength = ((scrollState.maxValue - scrollState.value) / edge).coerceIn(0f, 1f)
-            if (strength == 0f) return@drawWithContent
-            val ltr = layoutDirection == LayoutDirection.Ltr
-            drawRect(
-                brush = Brush.horizontalGradient(
-                    0f to Color.Black,
-                    1f to Color.Black.copy(alpha = 1f - strength),
-                    startX = if (ltr) size.width - edge else edge,
-                    endX = if (ltr) size.width else 0f,
-                ),
-                blendMode = BlendMode.DstIn,
-            )
-        }
+    graphicsLayer {
+        compositingStrategy =
+            if (scrollState.value < scrollState.maxValue) {
+                CompositingStrategy.Offscreen
+            } else {
+                CompositingStrategy.Auto
+            }
+    }.drawWithContent {
+        drawContent()
+        val edge = length.toPx()
+        val strength = ((scrollState.maxValue - scrollState.value) / edge).coerceIn(0f, 1f)
+        if (strength == 0f) return@drawWithContent
+        val ltr = layoutDirection == LayoutDirection.Ltr
+        drawRect(
+            brush = Brush.horizontalGradient(
+                0f to Color.Black,
+                1f to Color.Black.copy(alpha = 1f - strength),
+                startX = if (ltr) size.width - edge else edge,
+                endX = if (ltr) size.width else 0f,
+            ),
+            blendMode = BlendMode.DstIn,
+        )
+    }

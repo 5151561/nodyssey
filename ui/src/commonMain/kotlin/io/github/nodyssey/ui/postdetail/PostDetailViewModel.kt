@@ -114,6 +114,7 @@ class PostDetailViewModel(
             // read and moves the very baseline this compares against. Read afterwards it would
             // answer "no new replies" for the thread whose badge the reader had just tapped.
             openThread(seenReplies = repository.seenRepliesIfUnread(postId))
+            var lastMarkedKey: Long = Long.MIN_VALUE
             repository.thread(postId).collect { thread ->
                 if (thread == null) {
                     // Logout deletes the Room row while this Navigation 3 entry can remain alive in a
@@ -125,6 +126,7 @@ class PostDetailViewModel(
                     // thread opened from a notification looks like for the length of its first fetch.
                     // Clearing the floor here threw away the one thing that read was opened for,
                     // before the floors it named could possibly have arrived.
+                    lastMarkedKey = Long.MIN_VALUE
                     fetchedAuthorUid = null
                     authorProfileJob?.cancel()
                     _uiState.update {
@@ -174,11 +176,21 @@ class PostDetailViewModel(
                 // Marking read on *opening* instead looked equivalent and was not: opening an
                 // uncached post offline shows nothing but an error, and the thread still ended up
                 // dimmed in the list as though it had been read.
-                repository.markThreadRead(postId)
+                //
+                // Only re-run when the loaded page or reply count actually advances, and off the
+                // collector's hot path so Room emissions (e.g. reaction toggles) never stall behind
+                // the read-mark write.
+                val markKey = (thread.lastLoadedPage.toLong() shl 32) or (thread.comments.size.toLong() and 0xFFFFFFFFL)
+                if (markKey != lastMarkedKey) {
+                    lastMarkedKey = markKey
+                    viewModelScope.launch { repository.markThreadRead(postId) }
+                }
                 // Reading the last page is being told about every reply on it, so a followed thread
                 // must not announce those replies later. Only the last page: floor #10 on page 1 of
                 // forty says nothing about how many replies the thread has.
-                thread.lastFloorNumberIfComplete()?.let { trackedThreads?.advance(postId, it) }
+                thread.lastFloorNumberIfComplete()?.let { lastFloor ->
+                    viewModelScope.launch { trackedThreads?.advance(postId, lastFloor) }
+                }
             }
         }
 

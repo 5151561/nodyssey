@@ -474,6 +474,38 @@ class CompatSvgParserTest {
         assertTrue(rewritten, rewritten.contains("""<text>c   d</text>"""))
     }
 
+    @Test
+    fun `adaptive decoder rasterises small fixed-size SVGs to bitmaps and keeps large SVGs as vectors`() =
+        runTest {
+            val markup =
+                """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">""" +
+                    """<circle cx="50" cy="50" r="40" fill="#5B8DEF"/></svg>"""
+            val factory = AdaptiveSvgDecoderFactory()
+            val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+            val loader = ImageLoader(context)
+
+            fun fetchResult() =
+                SourceFetchResult(
+                    source = ImageSource(source = Buffer().writeUtf8(markup), fileSystem = FileSystem.SYSTEM),
+                    mimeType = "image/svg+xml",
+                    dataSource = DataSource.MEMORY,
+                )
+
+            val avatar =
+                requireNotNull(
+                    factory.create(fetchResult(), Options(context = context, size = Size(60, 60)), loader)?.decode(),
+                )
+            assertTrue("Small avatar target must rasterise to BitmapImage", avatar.image is coil3.BitmapImage)
+            assertEquals(60, avatar.image.width)
+            assertEquals(60, avatar.image.height)
+
+            val report =
+                requireNotNull(
+                    factory.create(fetchResult(), Options(context = context, size = Size.ORIGINAL), loader)?.decode(),
+                )
+            assertTrue("Original-size SVG must stay VectorSvgImage for sharp zoom", report.image is VectorSvgImage)
+        }
+
     private suspend fun decodeVector(
         markup: String,
         size: Size,

@@ -165,6 +165,9 @@ interface AndroidAppContainer : AppContainer {
 
     /** 提醒关键词 and 追踪新回复's half of the background poll. Android-only: iOS has no poll yet. */
     val backgroundAlerts: BackgroundAlertChecker
+
+    /** Opens SQLite and builds the primary HTTP client off the main thread during cold start. */
+    suspend fun warmUp() {}
 }
 
 class DefaultAppContainer(
@@ -459,6 +462,11 @@ class DefaultAppContainer(
 
     /** The offline-first SSOT. Everything below reads from it; only the data sources write to it. */
     private val database by lazy { createNodeSeekDatabase(appContext) }
+
+    override suspend fun warmUp() {
+        runCatchingExceptCancellation { database.cacheSessionDao().find() }
+        runCatchingExceptCancellation { okHttpClient }
+    }
 
     private val postReads = PostReadDiagnostics()
     private val remotePosts by lazy { NetworkPostDataSource(htmlClient, dispatchers, postReads) }

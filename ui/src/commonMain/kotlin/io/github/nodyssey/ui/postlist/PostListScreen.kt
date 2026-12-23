@@ -77,6 +77,9 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.util.packInts
+import androidx.compose.ui.util.unpackInt1
+import androidx.compose.ui.util.unpackInt2
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.paging.LoadState
 import androidx.paging.PagingData
@@ -495,6 +498,15 @@ fun PostListScreen(
     // modifiers; attaching them to every scrolling row registers ~40 active SharedBounds nodes
     // per screenful and adds heavy lookahead/layout overhead during fast flings.
     var transitionPostId by rememberSaveable { mutableStateOf<Long?>(null) }
+    val threadTransition = LocalThreadTransition.current
+    // Release the four shared-element nodes once the return flight has settled and the reader
+    // resumes scrolling, so no residual SharedBounds/SharedElement nodes stay mounted in the feed.
+    LaunchedEffect(listState, threadTransition, transitionPostId) {
+        if (transitionPostId == null) return@LaunchedEffect
+        snapshotFlow { listState.isScrollInProgress && threadTransition?.isTransitionActive != true }
+            .first { it }
+        transitionPostId = null
+    }
 
     /*
      * The page the reader is looking at, which on an appending list is not the page most recently
@@ -506,8 +518,10 @@ fun PostListScreen(
         // A jump names its destination before the rows arrive, which is the one moment the reader is
         // watching the bar for confirmation that the tap landed.
         visiblePageState.intValue = state.startPage
-        snapshotFlow { listState.firstVisibleItemIndex to posts.itemCount }
-            .collect { (index, count) ->
+        snapshotFlow { packInts(listState.firstVisibleItemIndex, posts.itemCount) }
+            .collect { packed ->
+                val index = unpackInt1(packed)
+                val count = unpackInt2(packed)
                 if (index >= count) return@collect
                 // Rows from before the jump are still on screen while the replacement loads. The
                 // window can never begin before the page it was sent to, so anything earlier than
@@ -761,6 +775,7 @@ private fun BoardFeed(
                     size = CardAvatarSize,
                     urlAt = { index -> posts.peek(index)?.summary?.avatarUrl },
                 )
+                val homePostLayout = LocalHomePostLayout.current
                 PullToRefreshBox(
                     isRefreshing = refreshState is LoadState.Loading,
                     onRefresh = posts::refresh,
@@ -795,14 +810,14 @@ private fun BoardFeed(
                             // one. Skipping it would collapse the space it is holding and
                             // undo the stable indices placeholders were turned on for.
                             when (val post = posts[index]) {
-                                null -> FeedRowPlaceholder()
+                                null -> FeedRowPlaceholder(layout = homePostLayout)
 
                                 else ->
                                     PostRow(
                                         post = post,
                                         onClick = { onPostClick(post) },
                                         sharedWithThread = post.summary.postId == transitionPostId,
-                                        layout = LocalHomePostLayout.current,
+                                        layout = homePostLayout,
                                     )
                             }
                         }
@@ -1490,9 +1505,10 @@ private fun FeedSkeleton(modifier: Modifier = Modifier) {
 internal fun FeedRowPlaceholder(
     titleFraction: Float = 0.82f,
     metaFraction: Float = 0.48f,
+    layout: HomePostLayout = LocalHomePostLayout.current,
 ) {
     PostFrame(
-        layout = LocalHomePostLayout.current,
+        layout = layout,
         avatar = {
             Box(
                 Modifier

@@ -7,9 +7,14 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.os.Build
 import coil3.Image
+import coil3.ImageLoader
 import coil3.annotation.ExperimentalCoilApi
+import coil3.decode.Decoder
+import coil3.fetch.SourceFetchResult
 import coil3.request.Options
+import coil3.size.Dimension
 import coil3.svg.Svg
+import coil3.svg.SvgDecoder
 import coil3.svg.css
 import com.caverock.androidsvg.RenderOptions
 import com.caverock.androidsvg.SVG
@@ -163,6 +168,50 @@ class CompatSvgParser(
                 ?.get(1)
                 ?.let { !it.equals("utf-8", ignoreCase = true) && !it.equals("utf8", ignoreCase = true) }
                 ?: false
+    }
+}
+
+/**
+ * Selects between bitmap-rasterised and vector-Picture SVG decoding based on the target size.
+ *
+ * Fixed-size thumbnails such as list avatars (`<= 256px`) are rasterised once on Coil's decode
+ * thread (`renderToBitmap = true`) so scrolling a `LazyColumn` draws a single cached GPU texture
+ * per avatar instead of re-tessellating every SVG path on `RenderThread` at 120Hz. Larger SVGs
+ * (inline reports and `Size.ORIGINAL` viewer loads) stay as vector [Picture]s via [VectorSvgParser]
+ * so zooming remains sharp at every scale.
+ */
+@OptIn(ExperimentalCoilApi::class)
+class AdaptiveSvgDecoderFactory(
+    private val maxRasterSizePx: Int = DEFAULT_MAX_RASTER_SVG_PX,
+) : Decoder.Factory {
+    private val rasterFactory =
+        SvgDecoder.Factory(
+            parser = CompatSvgParser(delegate = Svg.Parser.DEFAULT),
+            renderToBitmap = true,
+        )
+    private val vectorFactory =
+        SvgDecoder.Factory(
+            parser = CompatSvgParser(delegate = VectorSvgParser),
+            renderToBitmap = false,
+        )
+
+    override fun create(
+        result: SourceFetchResult,
+        options: Options,
+        imageLoader: ImageLoader,
+    ): Decoder? {
+        val factory = if (shouldRasterize(options)) rasterFactory else vectorFactory
+        return factory.create(result, options, imageLoader)
+    }
+
+    private fun shouldRasterize(options: Options): Boolean {
+        val width = (options.size.width as? Dimension.Pixels)?.px ?: return false
+        val height = (options.size.height as? Dimension.Pixels)?.px ?: return false
+        return width <= maxRasterSizePx && height <= maxRasterSizePx
+    }
+
+    private companion object {
+        const val DEFAULT_MAX_RASTER_SVG_PX = 256
     }
 }
 
