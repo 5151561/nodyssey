@@ -32,6 +32,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SecondaryScrollableTabRow
 import androidx.compose.material3.Tab
@@ -57,6 +58,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
@@ -138,6 +140,7 @@ import io.github.plaza.designsys.theme.Spacing
 import io.github.plaza.designsys.theme.TABULAR_FIGURES
 import io.github.plaza.designsys.theme.asProse
 import org.jetbrains.compose.resources.stringResource
+import kotlin.math.ceil
 import coil3.size.Size as CoilSize
 
 /**
@@ -1365,7 +1368,7 @@ private fun InlineText(
 
     // The ranges are offsets into the string the same pass produces, so the two are remembered
     // together or not at all.
-    val (text, quoteRanges) =
+    val (text, quoteRanges, hasLineEndPangu) =
         remember(
             inlines,
             linkStyles,
@@ -1490,7 +1493,14 @@ private fun InlineText(
                         }
                     }
                 }
-            built to (ranges ?: emptyList())
+            val lineEndPangu =
+                built.spanStyles.any { range ->
+                    if (range.item !== PANGU_SPAN) return@any false
+                    var next = range.end
+                    while (next < built.length && built.text[next] == ' ') next++
+                    next < built.length && built.text[next] == '\n'
+                }
+            Triple(built, ranges ?: emptyList(), lineEndPangu)
         }
 
     val fittedStyle: TextStyle
@@ -1602,8 +1612,54 @@ private fun InlineText(
             }
     }
 
+    val lineEndPanguSlackPx =
+        if (hasLineEndPangu) {
+            val fontSize = if (fittedStyle.fontSize.isSpecified) fittedStyle.fontSize else LocalTextStyle.current.fontSize
+            if (fontSize.isSpecified) {
+                with(LocalDensity.current) {
+                    // Android's `Layout.getDesiredWidth` trims the trailing half-letter-spacing of
+                    // the final glyph before `\n` (and Compose's b/173574230 workaround only adds a
+                    // flat 0.5px), whereas `StaticLayout` keeps `\n` in the paragraph as a separate
+                    // run and measures the full `PANGU_SPAN` advance (0.0625em trailing half, ~2.8px
+                    // at 15sp xxhdpi). When a short multi-line paragraph shrinks to its intrinsic
+                    // width, that deficit kicks the last character onto an orphan line. Giving
+                    // `measure` one trailing half-em of slack (+1px for subpixel rounding) lets
+                    // `StaticLayout` fit the line without stretching wrap-content bubbles to full
+                    // width. Remove when Compose's `LayoutIntrinsics` accounts for
+                    // `LetterSpacingSpanEm` before line breaks instead of adding a flat 0.5f px.
+                    ceil((fontSize * PANGU_TRAILING_HALF_EM).toPx()).toInt() + 1
+                }
+            } else {
+                0
+            }
+        } else {
+            0
+        }
+    val lineEndPanguModifier =
+        if (lineEndPanguSlackPx > 0) {
+            Modifier.layout { measurable, constraints ->
+                val measureConstraints =
+                    if (constraints.minWidth < constraints.maxWidth) {
+                        val desired = measurable.maxIntrinsicWidth(constraints.maxHeight)
+                        val widened = (desired + lineEndPanguSlackPx).coerceIn(constraints.minWidth, constraints.maxWidth)
+                        constraints.copy(minWidth = widened)
+                    } else {
+                        constraints
+                    }
+                val placeable = measurable.measure(measureConstraints)
+                layout(placeable.width, placeable.height) { placeable.placeRelative(0, 0) }
+            }
+        } else {
+            Modifier
+        }
+
     if (quoteRanges.isEmpty()) {
-        SelectableLinkText(text = text, style = fittedStyle, inlineContent = stickerContent)
+        SelectableLinkText(
+            text = text,
+            style = fittedStyle,
+            inlineContent = stickerContent,
+            modifier = lineEndPanguModifier,
+        )
         return
     }
 
@@ -1613,7 +1669,7 @@ private fun InlineText(
         style = fittedStyle,
         inlineContent = stickerContent,
         onTextLayout = { textLayoutResult = it },
-        modifier = Modifier.drawBehind {
+        modifier = lineEndPanguModifier.drawBehind {
             val layout = textLayoutResult ?: return@drawBehind
             val chipHeight = QUOTE_HEIGHT.toPx()
             val labelCenter = QUOTE_LABEL_CENTER.toPx()
@@ -1764,7 +1820,9 @@ private const val QUOTE_PREFIX = "quote:"
  * one-character span would put as much space inside the word as at the seam; a real space
  * character would survive into copied text.
  */
-private val PANGU_SPAN = SpanStyle(letterSpacing = 0.125.em)
+private val PANGU_SPACING = 0.125.em
+private val PANGU_SPAN = SpanStyle(letterSpacing = PANGU_SPACING)
+private val PANGU_TRAILING_HALF_EM = PANGU_SPACING.value / 2f
 
 /** A seam is hanzi (or \u3007) touching a halfwidth letter or digit, in either order. */
 private fun isPanguSeam(
