@@ -9,6 +9,8 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -20,6 +22,7 @@ import androidx.paging.PagingData
 import androidx.paging.compose.collectAsLazyPagingItems
 import io.github.nodyssey.data.Board
 import io.github.nodyssey.data.FeedPost
+import io.github.nodyssey.model.FeedSort
 import io.github.nodyssey.model.PostSummary
 import io.github.nodyssey.model.SearchTarget
 import io.github.plaza.designsys.theme.PlazaTheme
@@ -83,7 +86,7 @@ class SearchScreenTest {
     private fun setScreen(
         initial: SearchUiState,
         onNavigationBarHiddenChanged: (Boolean) -> Unit = {},
-    ): () -> Unit {
+    ): ((SearchUiState) -> SearchUiState) -> Unit {
         var state by mutableStateOf(initial)
         composeRule.setContent {
             PlazaTheme {
@@ -115,9 +118,7 @@ class SearchScreenTest {
                 )
             }
         }
-        // Clearing the query is what the caller is given: it is the one transition that has to put
-        // the header back, and the only way to reach it is from outside the screen.
-        return { state = state.copy(submittedQuery = null) }
+        return { update -> state = update(state) }
     }
 
     private fun searchedState() =
@@ -136,12 +137,12 @@ class SearchScreenTest {
      */
     @Test
     fun `clearing the query brings the folded header back`() {
-        val clearQuery = setScreen(searchedState())
+        val updateState = setScreen(searchedState())
 
         composeRule.onNode(resultList).performTouchInput { swipeUp() }
         composeRule.onNodeWithContentDescription("高级搜索").assertIsNotDisplayed()
 
-        clearQuery()
+        updateState { it.copy(submittedQuery = null) }
 
         composeRule.onNodeWithContentDescription("高级搜索").assertIsDisplayed()
         composeRule.onNodeWithText("帖子").assertIsDisplayed()
@@ -151,11 +152,84 @@ class SearchScreenTest {
     @Test
     fun `clearing the query gives the bar back`() {
         val reported = mutableListOf<Boolean>()
-        val clearQuery = setScreen(searchedState(), onNavigationBarHiddenChanged = reported::add)
+        val updateState = setScreen(searchedState(), onNavigationBarHiddenChanged = reported::add)
 
         composeRule.onNode(resultList).performTouchInput { swipeUp() }
-        clearQuery()
+        updateState { it.copy(submittedQuery = null) }
 
         composeRule.runOnIdle { assertEquals(listOf(true, false), reported) }
+    }
+
+    /**
+     * Opening a post takes this screen out of the composition and returning restores its saved
+     * state. The restore must not re-run the reset effect and push the tapped row down under an
+     * unfolded header.
+     */
+    @Test
+    fun `returning from a result keeps the folded header collapsed and the tapped row in place`() {
+        val restorationTester = StateRestorationTester(composeRule)
+        val pagingData =
+            PagingData.from(
+                data = (1..40L).map { result(it) },
+                sourceLoadStates =
+                LoadStates(
+                    refresh = LoadState.NotLoading(false),
+                    prepend = LoadState.NotLoading(true),
+                    append = LoadState.NotLoading(true),
+                ),
+            )
+        val state = searchedState()
+        restorationTester.setContent {
+            PlazaTheme {
+                SearchScreen(
+                    state = state,
+                    postResults = flowOf(pagingData).collectAsLazyPagingItems(),
+                    queryState = rememberTextFieldState("轻量"),
+                    onSearch = {},
+                    onTargetChange = {},
+                    onHistoryClick = {},
+                    onRemoveHistory = {},
+                    onClearHistory = {},
+                    onPostClick = {},
+                    onUserClick = {},
+                    onRetry = {},
+                    onSignIn = {},
+                    onVerify = {},
+                )
+            }
+        }
+
+        composeRule.onNode(resultList).performTouchInput { swipeUp() }
+        composeRule.onNodeWithContentDescription("高级搜索").assertIsNotDisplayed()
+        val anchor =
+            composeRule
+                .onAllNodes(hasText("result ", substring = true))
+                .fetchSemanticsNodes()
+                .first { it.positionInRoot.y > 0f }
+        val anchorTitle = anchor.config[SemanticsProperties.Text].first().text
+        val yBeforeLeave = anchor.positionInRoot.y
+
+        restorationTester.emulateSavedInstanceStateRestore()
+
+        composeRule.onNodeWithContentDescription("高级搜索").assertIsNotDisplayed()
+        val yAfterReturn = composeRule.onNodeWithText(anchorTitle).fetchSemanticsNode().positionInRoot.y
+        assertEquals(yBeforeLeave, yAfterReturn, 0.5f)
+    }
+
+    @Test
+    fun `changing board or sort unfolds the folded header`() {
+        val updateState = setScreen(searchedState())
+
+        composeRule.onNode(resultList).performTouchInput { swipeUp() }
+        composeRule.onNodeWithContentDescription("高级搜索").assertIsNotDisplayed()
+
+        updateState { it.copy(selectedBoard = "tech") }
+        composeRule.onNodeWithContentDescription("高级搜索").assertIsDisplayed()
+
+        composeRule.onNode(resultList).performTouchInput { swipeUp() }
+        composeRule.onNodeWithContentDescription("高级搜索").assertIsNotDisplayed()
+
+        updateState { it.copy(sort = FeedSort.LAST_REPLY) }
+        composeRule.onNodeWithContentDescription("高级搜索").assertIsDisplayed()
     }
 }

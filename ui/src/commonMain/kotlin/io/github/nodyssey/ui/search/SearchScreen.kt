@@ -60,6 +60,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -273,8 +274,26 @@ fun SearchScreen(
      * folded by is gone too. Clearing the query matters most: the setup screen underneath may have
      * nothing scrollable on it at all, and a header left folded there would take the search field off
      * the screen with no gesture left that could bring it back.
+     *
+     * Remembered across leaving the composition, because opening a post or user takes this screen
+     * out of it and a plain `LaunchedEffect` would otherwise re-run on the way back and unfold the
+     * header over the position the list had just restored.
      */
+    var lastSubmittedQuery by rememberSaveable { mutableStateOf(state.submittedQuery) }
+    var lastTarget by rememberSaveable { mutableStateOf(state.target.name) }
+    var lastBoard by rememberSaveable { mutableStateOf(state.selectedBoard) }
+    var lastSort by rememberSaveable { mutableStateOf(state.sort.name) }
     LaunchedEffect(state.submittedQuery, state.target, state.selectedBoard, state.sort) {
+        val changed =
+            state.submittedQuery != lastSubmittedQuery ||
+                state.target.name != lastTarget ||
+                state.selectedBoard != lastBoard ||
+                state.sort.name != lastSort
+        lastSubmittedQuery = state.submittedQuery
+        lastTarget = state.target.name
+        lastBoard = state.selectedBoard
+        lastSort = state.sort.name
+        if (!changed && state.submittedQuery != null) return@LaunchedEffect
         headerScrollBehavior.state.heightOffset = 0f
         headerScrollBehavior.state.contentOffset = 0f
         navigationBarScrollConnection.reveal()
