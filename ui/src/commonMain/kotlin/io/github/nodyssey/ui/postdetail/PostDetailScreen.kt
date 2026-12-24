@@ -1999,24 +1999,41 @@ private fun UserSignature(
     onJumpToFloor: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    if (nodes.isEmpty()) return
+    if (nodes.none(::hasVisibleSignatureNode)) return
+
+    val signatureStyle =
+        bodyStyle.asSignature().copy(
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
 
     Column(modifier) {
         HorizontalDivider(
             color = LocalPlazaLayers.current.divider,
             modifier = Modifier.padding(bottom = Spacing.sm),
         )
+        // NodeSeek clips `.signature` at `max-height: 44px; overflow: hidden;` (two lines of
+        // signature text) so multi-line signatures cannot take over a short reply. Capping by
+        // line count instead of a raw pixel box keeps the two-line ceiling at every reading size
+        // without slicing a third line horizontally through its glyphs.
         PostRichContent(
             nodes = nodes,
             onLinkClick = onOpenBrowser,
             onImageClick = onImageClick,
             onQuoteRefClick = { onJumpToFloor(it.floor) },
-            textStyle = bodyStyle.asSignature().copy(
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            ),
+            textStyle = signatureStyle,
+            maxLines = SIGNATURE_MAX_LINES,
         )
     }
 }
+
+private fun hasVisibleSignatureNode(node: RichNode): Boolean =
+    when (node) {
+        is RichNode.ListBlock -> node.items.any { item -> item.any(::hasVisibleSignatureNode) }
+        else -> true
+    }
+
+/** Matches NodeSeek web's `.signature { max-height: 44px; overflow: hidden; }` two-line ceiling. */
+private const val SIGNATURE_MAX_LINES = 2
 
 /** Tappable only when the uid was actually parsed; a dead ripple would promise a screen we cannot open. */
 private fun Modifier.authorClickable(uid: Long?, onAuthorClick: (Long) -> Unit): Modifier =

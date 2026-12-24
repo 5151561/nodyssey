@@ -377,4 +377,35 @@ class RichContentParserTest {
             (orderedList.items[1].single() as RichNode.Paragraph).inlines,
         )
     }
+
+    @Test
+    fun `empty list items are dropped and an all-empty list produces no block`() {
+        val nodes =
+            parse(
+                """
+                <ul>
+                    <li></li>
+                    <li>   </li>
+                    <li><br></li>
+                </ul>
+                <p>正文</p>
+                <ul>
+                    <li></li>
+                    <li>有效项</li>
+                </ul>
+                """.trimIndent(),
+            )
+
+        assertEquals(2, nodes.size)
+        assertEquals(
+            listOf(InlineNode.Text("正文")),
+            (nodes[0] as RichNode.Paragraph).inlines,
+        )
+        val list = nodes[1] as RichNode.ListBlock
+        assertEquals(1, list.items.size)
+        assertEquals(
+            listOf(InlineNode.Text("有效项")),
+            (list.items.single().single() as RichNode.Paragraph).inlines,
+        )
+    }
 }

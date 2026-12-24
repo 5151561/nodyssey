@@ -592,6 +592,31 @@ class PostDetailScreenTest {
         composeRule.onNodeWithText("回复 nssk").assertIsDisplayed()
     }
 
+    @Test
+    fun `a long multi-line signature clips overflow past the cap and skips empty bullets`() {
+        val signature =
+            listOf(
+                RichNode.ListBlock(ordered = false, items = listOf(emptyList(), emptyList(), emptyList())),
+            ) + (1..8).map { RichNode.Paragraph(listOf(InlineNode.Text("sig-line-$it"))) }
+        setScreen(
+            PostDetailUiState(
+                title = "t",
+                body = content("the opening post", author = "op", reactions = PostReactions()),
+                comments =
+                listOf(
+                    content("a short reply", author = "grey", floor = "#1", reactions = PostReactions())
+                        .copy(signatureNodes = signature),
+                ),
+            ),
+        )
+
+        composeRule.onNodeWithText("sig-line-1").assertIsDisplayed()
+        composeRule.onNodeWithText("sig-line-2").assertIsDisplayed()
+        composeRule.onAllNodesWithText("•").assertCountEquals(0)
+        composeRule.onNodeWithText("sig-line-3").assertDoesNotExist()
+        composeRule.onNodeWithText("sig-line-8").assertDoesNotExist()
+    }
+
     /** One page of a long thread, loaded on its own — what a jump or a notification produces. */
     private fun jumpedState(
         floors: List<Int> = (121..130).toList(),
