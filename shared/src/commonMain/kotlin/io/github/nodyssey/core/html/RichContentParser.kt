@@ -90,9 +90,9 @@ object RichContentParser {
 
         "blockquote" -> listOf(RichNode.Quote(parseBlocks(element.childNodes())))
 
-        "ul" -> listOf(listBlock(element, ordered = false))
+        "ul" -> listBlock(element, ordered = false)
 
-        "ol" -> listOf(listBlock(element, ordered = true))
+        "ol" -> listBlock(element, ordered = true)
 
         "hr" -> listOf(RichNode.Divider)
 
@@ -364,11 +364,12 @@ object RichContentParser {
         )
     }
 
-    private fun listBlock(element: Element, ordered: Boolean): RichNode {
+    private fun listBlock(element: Element, ordered: Boolean): List<RichNode> {
         val items = element.children()
             .filter { it.tagName() == "li" }
             .map { parseBlocks(it.childNodes()) }
-        return RichNode.ListBlock(ordered = ordered, items = items)
+            .filter { it.isNotEmpty() }
+        return if (items.isEmpty()) emptyList() else listOf(RichNode.ListBlock(ordered = ordered, items = items))
     }
 
     /**

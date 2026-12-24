@@ -56,6 +56,8 @@ fun PostRichContent(
     stardustContent: (@Composable (RichNode.StardustReceive) -> Unit)? = null,
     /** Passed straight through; see [RichContent]. The message thread is the one caller that says no. */
     selectable: Boolean = true,
+    /** Passed straight through; see [RichContent]. Signatures cap this to match the site's two-line fold. */
+    maxLines: Int = Int.MAX_VALUE,
 ) {
     RichContent(
         nodes = nodes,
@@ -68,6 +70,7 @@ fun PostRichContent(
         codeBlockContent = DefaultCodeBlockContent,
         stardustContent = stardustContent ?: DefaultStardustContent,
         selectable = selectable,
+        maxLines = maxLines,
     )
 }
 

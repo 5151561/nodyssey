@@ -49,6 +49,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.rotate
@@ -58,6 +59,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Placeable
+import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
@@ -77,6 +80,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
@@ -225,6 +229,14 @@ fun RichContent(
      * bubbles while the plain ones did nothing was exactly the asymmetry that menu exists to end.
      */
     selectable: Boolean = true,
+    /**
+     * Maximum number of lines to render across the block sequence.
+     *
+     * Unbounded by default. When capped (for example, in a floor's signature), text blocks share a
+     * line budget and ellipsize cleanly on a whole-line boundary rather than being sliced mid-glyph
+     * by a fixed pixel box, and blocks past the budget are not composed.
+     */
+    maxLines: Int = Int.MAX_VALUE,
 ) {
     // Reading upgrades happen here, at the display seam, so the same styles stay safe to reuse in
     // editors — see `TextStyle.asProse` for why an editor must never inherit them.
@@ -239,6 +251,7 @@ fun RichContent(
             voteContent = voteContent,
             codeBlockContent = codeBlockContent,
             stardustContent = stardustContent,
+            maxLines = maxLines,
             modifier = blockModifier,
         )
     }
@@ -286,7 +299,9 @@ private fun RichBlockColumn(
     codeBlockContent: @Composable (RichNode.CodeBlock) -> Unit,
     stardustContent: @Composable (RichNode.StardustReceive) -> Unit,
     modifier: Modifier = Modifier,
+    maxLines: Int = Int.MAX_VALUE,
 ) {
+    if (maxLines <= 0) return
     // Consecutive images are one unit, not a stack of blocks. A run of badges — the `runs` and
     // `license` shields at the top of half the script posts here — is written as images side by
     // side, and giving each its own row read as a column of banners where the site shows one line
@@ -298,6 +313,10 @@ private fun RichBlockColumn(
                 var i = 0
                 while (i < nodes.size) {
                     val node = nodes[i]
+                    if (node is RichNode.ListBlock && node.items.none { it.isNotEmpty() }) {
+                        i++
+                        continue
+                    }
                     if (node is RichNode.BlockImage) {
                         var end = i + 1
                         while (end < nodes.size && nodes[end] is RichNode.BlockImage) end++
@@ -316,6 +335,38 @@ private fun RichBlockColumn(
                 }
             }
         }
+    if (units.isEmpty()) return
+    if (maxLines < Int.MAX_VALUE) {
+        val density = LocalDensity.current
+        val lineHeightPx = resolvedLineHeightPx(textStyle, density)
+        val blockGapPx = with(density) { Spacing.xs.roundToPx() }
+        CappedVerticalBlocks(
+            count = units.size,
+            maxLines = maxLines,
+            lineHeightPx = lineHeightPx,
+            blockGapPx = blockGapPx,
+            modifier = modifier,
+        ) { index, remainingLines ->
+            when (val unit = units[index]) {
+                is BlockUnit.ImageRun ->
+                    ImageFlow(images = unit.images, onImageClick = onImageClick, onLinkClick = onLinkClick)
+
+                is BlockUnit.Single ->
+                    RichBlock(
+                        node = unit.node,
+                        onLinkClick = onLinkClick,
+                        onImageClick = onImageClick,
+                        onQuoteRefClick = onQuoteRefClick,
+                        textStyle = textStyle,
+                        voteContent = voteContent,
+                        codeBlockContent = codeBlockContent,
+                        stardustContent = stardustContent,
+                        maxLines = remainingLines,
+                    )
+            }
+        }
+        return
+    }
     Column(modifier = modifier) {
         units.forEachIndexed { index, unit ->
             if (index > 0) Spacer(Modifier.height(blockSpacing(units[index - 1].lastNode, unit.firstNode)))
@@ -333,7 +384,73 @@ private fun RichBlockColumn(
                         voteContent = voteContent,
                         codeBlockContent = codeBlockContent,
                         stardustContent = stardustContent,
+                        maxLines = Int.MAX_VALUE,
                     )
+            }
+        }
+    }
+}
+
+private fun resolvedLineHeightPx(style: TextStyle, density: Density): Float =
+    with(density) {
+        when {
+            style.lineHeight.isSpecified -> style.lineHeight.toPx()
+            style.fontSize.isSpecified -> (style.fontSize * 1.5f).toPx()
+            else -> 20.dp.toPx()
+        }
+    }.coerceAtLeast(1f)
+
+/**
+ * Lays out vertical rich-text blocks under a shared [maxLines] budget without slicing any text
+ * line horizontally mid-glyph.
+ *
+ * Each block receives the remaining line count so text blocks truncate on a whole line with an
+ * ellipsis, and blocks after the budget runs out are never composed. A later non-text block (such
+ * as an oversized image) that crosses the height ceiling is dropped rather than clipped in half;
+ * only an oversized first block is clipped to the ceiling so it cannot expand the host row.
+ */
+@Composable
+private fun CappedVerticalBlocks(
+    count: Int,
+    maxLines: Int,
+    lineHeightPx: Float,
+    blockGapPx: Int,
+    modifier: Modifier = Modifier,
+    itemContent: @Composable (index: Int, remainingLines: Int) -> Unit,
+) {
+    // Allow 2px per line for StaticLayout rounding so N complete lines are never rejected by a
+    // 1px ceiling difference, while N + 1 lines still stay well over the cap.
+    val maxHeightPx = (ceil(lineHeightPx).toInt() + 2) * maxLines + blockGapPx * (maxLines - 1)
+    SubcomposeLayout(modifier = modifier.clipToBounds()) { constraints ->
+        val childConstraints = constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity)
+        val placed = ArrayList<Pair<Placeable, Int>>(minOf(count, maxLines))
+        var remainingLines = maxLines
+        var y = 0
+        var width = constraints.minWidth
+
+        for (index in 0 until count) {
+            if (remainingLines <= 0) break
+            val gap = if (placed.isEmpty()) 0 else blockGapPx
+            val measurables = subcompose(index) { itemContent(index, remainingLines) }
+            if (measurables.isEmpty()) continue
+            val placeable = measurables.first().measure(childConstraints)
+            if (placeable.height == 0) continue
+
+            val nextY = y + gap + placeable.height
+            if (placed.isNotEmpty() && nextY > maxHeightPx) break
+
+            placed += placeable to (y + gap)
+            width = maxOf(width, placeable.width)
+            y = nextY
+            val linesUsed = ((placeable.height + lineHeightPx * 0.5f) / lineHeightPx).toInt().coerceAtLeast(1)
+            remainingLines -= linesUsed
+        }
+
+        val layoutHeight = minOf(y, maxHeightPx).coerceIn(constraints.minHeight, constraints.maxHeight)
+        val layoutWidth = width.coerceIn(constraints.minWidth, constraints.maxWidth)
+        layout(layoutWidth, layoutHeight) {
+            placed.forEach { (placeable, top) ->
+                placeable.placeRelative(0, top)
             }
         }
     }
@@ -377,13 +494,14 @@ private fun RichBlock(
     voteContent: @Composable (Long) -> Unit,
     codeBlockContent: @Composable (RichNode.CodeBlock) -> Unit,
     stardustContent: @Composable (RichNode.StardustReceive) -> Unit,
+    maxLines: Int,
 ) {
     when (node) {
         is RichNode.VotePlaceholder -> voteContent(node.voteId)
 
         is RichNode.StardustReceive -> stardustContent(node)
 
-        is RichNode.Paragraph -> InlineText(node.inlines, textStyle, onLinkClick, onQuoteRefClick)
+        is RichNode.Paragraph -> InlineText(node.inlines, textStyle, onLinkClick, onQuoteRefClick, maxLines)
 
         is RichNode.Heading ->
             InlineText(
@@ -417,6 +535,7 @@ private fun RichBlock(
                 ),
                 onLinkClick = onLinkClick,
                 onQuoteRefClick = onQuoteRefClick,
+                maxLines = maxLines,
             )
 
         is RichNode.BlockImage -> BlockImage(node = node, onImageClick = onImageClick, onLinkClick = onLinkClick)
@@ -442,45 +561,77 @@ private fun RichBlock(
                             RoundedCornerShape(2.dp),
                         ),
                 )
-                Column(
-                    modifier = Modifier.padding(start = Spacing.md),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    node.children.forEach {
-                        RichBlock(
-                            node = it,
-                            onLinkClick = onLinkClick,
-                            onImageClick = onImageClick,
-                            onQuoteRefClick = onQuoteRefClick,
-                            // One step down in size and contrast, which is the whole signal that
-                            // this text is someone else's.
-                            textStyle =
-                            textStyle.copy(
-                                fontSize = textStyle.fontSize * 0.94f,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            ),
-                            voteContent = voteContent,
-                            codeBlockContent = codeBlockContent,
-                            stardustContent = stardustContent,
-                        )
+                val quoteStyle =
+                    textStyle.copy(
+                        fontSize = textStyle.fontSize * 0.94f,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                if (maxLines < Int.MAX_VALUE) {
+                    RichBlockColumn(
+                        nodes = node.children,
+                        onLinkClick = onLinkClick,
+                        onImageClick = onImageClick,
+                        onQuoteRefClick = onQuoteRefClick,
+                        textStyle = quoteStyle,
+                        voteContent = voteContent,
+                        codeBlockContent = codeBlockContent,
+                        stardustContent = stardustContent,
+                        maxLines = maxLines,
+                        modifier = Modifier.padding(start = Spacing.md),
+                    )
+                } else {
+                    Column(
+                        modifier = Modifier.padding(start = Spacing.md),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        node.children.forEach {
+                            RichBlock(
+                                node = it,
+                                onLinkClick = onLinkClick,
+                                onImageClick = onImageClick,
+                                onQuoteRefClick = onQuoteRefClick,
+                                // One step down in size and contrast, which is the whole signal that
+                                // this text is someone else's.
+                                textStyle = quoteStyle,
+                                voteContent = voteContent,
+                                codeBlockContent = codeBlockContent,
+                                stardustContent = stardustContent,
+                                maxLines = Int.MAX_VALUE,
+                            )
+                        }
                     }
                 }
             }
 
-        is RichNode.ListBlock ->
-            Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                node.items.forEachIndexed { index, item ->
-                    Row {
-                        Text(
-                            text = if (node.ordered) "${index + 1}." else "•",
-                            style = textStyle.copy(fontFeatureSettings = TABULAR_FIGURES),
-                            // Markers are scaffolding, not content, so they step back one level of
-                            // contrast and let the item text carry the line.
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            // Right-aligned numbers keep "9." and "10." on the same left edge.
-                            textAlign = if (node.ordered) TextAlign.End else TextAlign.Center,
-                            modifier = Modifier.width(if (node.ordered) 20.dp else 16.dp),
+        is RichNode.ListBlock -> {
+            val items = node.items.filter { it.isNotEmpty() }
+            if (items.isEmpty()) return
+            val renderItem: @Composable (Int, List<RichNode>, Int) -> Unit = { index, item, itemMaxLines ->
+                Row {
+                    Text(
+                        text = if (node.ordered) "${index + 1}." else "•",
+                        style = textStyle.copy(fontFeatureSettings = TABULAR_FIGURES),
+                        // Markers are scaffolding, not content, so they step back one level of
+                        // contrast and let the item text carry the line.
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        // Right-aligned numbers keep "9." and "10." on the same left edge.
+                        textAlign = if (node.ordered) TextAlign.End else TextAlign.Center,
+                        modifier = Modifier.width(if (node.ordered) 20.dp else 16.dp),
+                    )
+                    if (itemMaxLines < Int.MAX_VALUE && item.size > 1) {
+                        RichBlockColumn(
+                            nodes = item,
+                            onLinkClick = onLinkClick,
+                            onImageClick = onImageClick,
+                            onQuoteRefClick = onQuoteRefClick,
+                            textStyle = textStyle,
+                            voteContent = voteContent,
+                            codeBlockContent = codeBlockContent,
+                            stardustContent = stardustContent,
+                            maxLines = itemMaxLines,
+                            modifier = Modifier.padding(start = Spacing.sm),
                         )
+                    } else {
                         Column(
                             modifier = Modifier.padding(start = Spacing.sm),
                             verticalArrangement = Arrangement.spacedBy(Spacing.xs),
@@ -495,12 +646,31 @@ private fun RichBlock(
                                     voteContent = voteContent,
                                     codeBlockContent = codeBlockContent,
                                     stardustContent = stardustContent,
+                                    maxLines = itemMaxLines,
                                 )
                             }
                         }
                     }
                 }
             }
+            if (maxLines < Int.MAX_VALUE) {
+                val density = LocalDensity.current
+                CappedVerticalBlocks(
+                    count = items.size,
+                    maxLines = maxLines,
+                    lineHeightPx = resolvedLineHeightPx(textStyle, density),
+                    blockGapPx = with(density) { Spacing.xs.roundToPx() },
+                ) { index, remainingLines ->
+                    renderItem(index, items[index], remainingLines)
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                    items.forEachIndexed { index, item ->
+                        renderItem(index, item, Int.MAX_VALUE)
+                    }
+                }
+            }
+        }
 
         is RichNode.Table -> DataTable(node = node, onLinkClick = onLinkClick, onImageClick = onImageClick)
 
@@ -1260,6 +1430,7 @@ private fun InlineText(
     style: TextStyle,
     onLinkClick: (String) -> Unit,
     onQuoteRefClick: (InlineNode.QuoteRef) -> Unit,
+    maxLines: Int = Int.MAX_VALUE,
 ) {
     if (inlines.isEmpty()) return
 
@@ -1653,10 +1824,14 @@ private fun InlineText(
             Modifier
         }
 
+    val overflow = if (maxLines < Int.MAX_VALUE) TextOverflow.Ellipsis else TextOverflow.Clip
+
     if (quoteRanges.isEmpty()) {
         SelectableLinkText(
             text = text,
             style = fittedStyle,
+            maxLines = maxLines,
+            overflow = overflow,
             inlineContent = stickerContent,
             modifier = lineEndPanguModifier,
         )
@@ -1667,18 +1842,23 @@ private fun InlineText(
     SelectableLinkText(
         text = text,
         style = fittedStyle,
+        maxLines = maxLines,
+        overflow = overflow,
         inlineContent = stickerContent,
         onTextLayout = { textLayoutResult = it },
         modifier = lineEndPanguModifier.drawBehind {
             val layout = textLayoutResult ?: return@drawBehind
+            if (layout.lineCount == 0) return@drawBehind
+            val visibleEnd = layout.getLineEnd(layout.lineCount - 1, visibleEnd = true)
             val chipHeight = QUOTE_HEIGHT.toPx()
             val labelCenter = QUOTE_LABEL_CENTER.toPx()
             quoteRanges.forEach { range ->
                 var start = range.first
-                while (start <= range.last) {
+                val rangeEnd = minOf(range.last, visibleEnd - 1)
+                while (start <= rangeEnd) {
                     val line = layout.getLineForOffset(start)
                     var end = start + 1
-                    while (end <= range.last && layout.getLineForOffset(end) == line) end++
+                    while (end <= rangeEnd && layout.getLineForOffset(end) == line) end++
 
                     val first = layout.getBoundingBox(start)
                     val last = layout.getBoundingBox(end - 1)
