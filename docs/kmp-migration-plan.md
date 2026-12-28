@@ -1,5 +1,7 @@
 # 跨平台维护说明
 
+> **维护范围**：项目当前仅维护 Android（见 [README.md](../README.md) 与 [CONTRIBUTING.md](../CONTRIBUTING.md)），不再主动维护 iOS 或接受 iOS 专属 PR。下方记录保留仓库中现有 KMP 模块划分与 `:iosapp` 壳的结构说明。
+
 Android 和 iOS 共用 Compose 屏幕、导航和 ViewModel。两个平台各自组装依赖，
 因此业务规则可以在 Kotlin 内共享，Swift 入口只需加载应用。模块清单见
 [工程指南](../AGENTS.md)，数据流和持久化约束见 [架构约定](architecture.md)。

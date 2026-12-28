@@ -145,7 +145,7 @@
   而他们第一次听说这事会是在写帖子写到一半配图失败的时候。
 - **图床使用独立客户端。** Android 的图床请求不携带论坛 Cookie，也不自动补论坛 Referer。
   连接池是共享的——连接池本来就按 host 分桶，不会串。
-- 错误类型也是分开的（`ImageHostError`，不是 `NodeSeekError`）：NodeSeek 的 401 意思是
+- 错误类型也是分开的（`ImageHostError`，不是 `SiteError`）：NodeSeek 的 401 意思是
   "去论坛登录"，图床的 401 意思是"你的凭证不对"，把后者导去论坛登录页是帮倒忙。
 - **nodeimage 的列表和删除要走 `/api/v1/`。** 不带版本号的 `/api/images`、`/api/images/{id}`
   是网页自己用的 cookie 接口，拿 API Key 去调只会得到 401
@@ -179,7 +179,7 @@
   主机名。Pages 那条在同一根网线上 0.7 秒回 200。**仓库设置里 Pages 必须一直指向 `updates` 分支**；
   关掉的话这三个文件就是 404，客户端会照实报错而不是说「已是最新」。读的一端是 `core/update/UpdateManifestSource.kt`，写的一端是
   `.github/scripts/build-update-manifests.py`——**两头是同一份协议，字段名改一边就等于改坏**，
-  `core` 的 fixture 就是那个脚本的输出，改坏了测试会先报。
+  `:shared` 的 fixture（`UpdateManifestTest`）就是那个脚本的输出，改坏了测试会先报。
 - **协议是自己的，所以能往里加东西。** 清单带 `sha256`，下载完先比对再交给安装器：APK 有签名、
   系统安装器会验，所以这一步防的不是恶意包，而是把「下歪了」和「下坏了」区分开——否则两种都只会
   得到一句「解析包时出现问题」。以后要加最低系统版本、灰度比例、强制更新，也是改自己的文件，

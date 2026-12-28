@@ -27,7 +27,7 @@ App 的总体真实状态以 [`implementation-status.md`](implementation-status.
 |---|---|---|---|
 | j1 主题设置 · 配色 | 已按稿实现（四处替代，见下） | `ui/settings/theme/`（`ThemeSettingsScreen.kt`、`DynamicColorScreen.kt`、`SeedColorSheet.kt`、`ThemePreviewCard.kt`、`ThemeSwatch.kt`、`ThemePresets.kt`、`WallpaperPalette.kt`）、`designsys/theme/SeedColor.kt`、`Theme.kt` | 全部为 App 增强，站点无主题接口；六个预设、壁纸候选和自定义种子色都走同一个生成器，手调的品牌配色已退役 |
 
-以上代码路径均相对于 `app/src/main/java/io/github/nodyssey/`。
+以上代码路径按模块分布：`ui/` 位于 `:ui` 的 `src/commonMain/kotlin/io/github/nodyssey/`，`data/` 与 `core/` 位于 `:shared` 的 `src/commonMain/kotlin/io/github/nodyssey/`，`designsys/` 位于 `:designsys` 的 `src/commonMain/kotlin/io/github/plaza/designsys/`，平台实现（如 `notifications/`）位于 `:app` 的 `src/main/java/io/github/nodyssey/`。
 
 ## f1 验收对照
 

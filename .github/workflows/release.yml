@@ -3,16 +3,12 @@ name: Release
 # Pushing a `v*` tag is the whole trigger: it builds that tag, signs it, and publishes the release.
 # Nothing here reads the working tree of `main`, so a tag can be cut from any commit that deserves one.
 #
-# `v*` belongs to Nodyssey alone, and the shape check in the first step below is what enforces it.
-# That guard was written when a second app shared this repository and needed a tag namespace of its
-# own; it is kept now that it does not, because `v*` also matches things that are not releases at all
-# — `v2-experiment`, a tag someone pushes to mark a branch point — and publishing a signed APK off
-# one of those is the failure it actually prevents.
+# `v*` belongs to Nodyssey releases alone, and the shape check in the first step below enforces it
+# so non-release tags (such as `v2-experiment`) cannot trigger a signed APK release.
 #
-# `vX.Y.Z-dev.N` is the one other shape the guard accepts: a test build, signed and published the
-# same way, but as a GitHub prerelease. `releases/latest` (what the in-app update checker reads,
-# see GitHubReleaseSource.kt) excludes prereleases by construction, so a dev tag never reaches
-# users who didn't go looking for it.
+# `vX.Y.Z-dev.N` is the one other shape the guard accepts: a test build, signed and published as a
+# GitHub prerelease and written only to `dev.json` (not `stable.json`) in the `updates` branch
+# manifests read by `UpdateManifestSource.kt`, so a dev tag never reaches users who didn't opt in.
 on:
   push:
     tags: ['v*']

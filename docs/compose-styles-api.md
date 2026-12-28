@@ -54,11 +54,11 @@ Styles API 的价值在 `pressed` / `hovered` / `checked` / `disabled` 这些状
 
 | 组件 | 自绘？ | 有状态？ | 结论 |
 |---|---|---|---|
-| [`TonalTag`](../designsys/src/main/java/io/github/plaza/designsys/component/Chips.kt) / `BadgeChip` | 是 | **否**，纯静态标签 | 只剩样式收纳，且文本属性还是哑的 |
-| [`UserAvatar`](../designsys/src/main/java/io/github/plaza/designsys/component/UserAvatar.kt) | 是 | 否 | 同上 |
-| [`StatusView`](../designsys/src/main/java/io/github/plaza/designsys/component/StatusView.kt) 色块 | 是 | 否 | 同上 |
-| [`ToolbarKey`](../designsys/src/main/java/io/github/plaza/designsys/editor/EditorToolbar.kt) | **否**，M3 `IconToggleButton`/`IconButton` | 是（checked） | 不支持 |
-| [`ChoiceRow`](../designsys/src/main/java/io/github/plaza/designsys/component/ChoiceRow.kt) | 否，M3 `RadioButton` + `selectable` | 是（selected） | 不支持 |
+| [`TonalTag`](../designsys/src/commonMain/kotlin/io/github/plaza/designsys/component/Chips.kt) / `BadgeChip` | 是 | **否**，纯静态标签 | 只剩样式收纳，且文本属性还是哑的 |
+| [`UserAvatar`](../designsys/src/commonMain/kotlin/io/github/plaza/designsys/component/UserAvatar.kt) | 是 | 否 | 同上 |
+| [`StatusView`](../designsys/src/commonMain/kotlin/io/github/plaza/designsys/component/StatusView.kt) 色块 | 是 | 否 | 同上 |
+| [`ToolbarKey`](../designsys/src/commonMain/kotlin/io/github/plaza/designsys/editor/EditorToolbar.kt) | **否**，M3 `IconToggleButton`/`IconButton` | 是（checked） | 不支持 |
+| [`ChoiceRow`](../designsys/src/commonMain/kotlin/io/github/plaza/designsys/component/ChoiceRow.kt) | 否，M3 `RadioButton` + `selectable` | 是（selected） | 不支持 |
 | `ViewModeSwitch` | 否，M3 `ToggleButton` | 是（checked） | 不支持 |
 | `EditorToolbar` | 否，M3 `Surface` | — | 不支持 |
 
