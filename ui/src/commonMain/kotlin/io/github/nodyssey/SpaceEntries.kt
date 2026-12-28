@@ -45,7 +45,7 @@ internal fun EntryProviderScope<NavKey>.spaceEntries(nav: StackEntryScope) = wit
             )
         UserSpaceRoute(
             viewModel = viewModel,
-            onBack = { backStack.removeLastOrNull() },
+            onBack = { pop(key) },
             onPostClick = { postId, floor -> backStack.add(PostDetailKey(postId, floor)) },
             // The same conversation screen 私信 opens from the notification tab (board 7f).
             // It reads and writes this thread through the site's own message endpoints, so
@@ -60,12 +60,12 @@ internal fun EntryProviderScope<NavKey>.spaceEntries(nav: StackEntryScope) = wit
         )
     }
 
-    entry<BookmarksKey> {
+    entry<BookmarksKey> { key ->
         val viewModel: BookmarksViewModel =
             viewModel(factory = BookmarksViewModel.factory(container))
         BookmarksRoute(
             viewModel = viewModel,
-            onBack = { backStack.removeLastOrNull() },
+            onBack = { pop(key) },
             onPostClick = { postId -> backStack.add(PostDetailKey(postId)) },
             onOpenBrowser = openWebUrl,
             onSignIn = { backStack.add(SignInKey) },
@@ -75,22 +75,22 @@ internal fun EntryProviderScope<NavKey>.spaceEntries(nav: StackEntryScope) = wit
         )
     }
 
-    entry<ReadHistoryKey> {
+    entry<ReadHistoryKey> { key ->
         val viewModel: ReadHistoryViewModel =
             viewModel(factory = ReadHistoryViewModel.factory(container))
         ReadHistoryRoute(
             viewModel = viewModel,
-            onBack = { backStack.removeLastOrNull() },
+            onBack = { pop(key) },
             onPostClick = { postId -> backStack.add(PostDetailKey(postId)) },
         )
     }
 
-    entry<MyTopicsKey> {
+    entry<MyTopicsKey> { key ->
         val viewModel: MyTopicsViewModel =
             viewModel(factory = MyTopicsViewModel.factory(container))
         MyTopicsRoute(
             viewModel = viewModel,
-            onBack = { backStack.removeLastOrNull() },
+            onBack = { pop(key) },
             onPostClick = { postId -> backStack.add(PostDetailKey(postId)) },
             onBrowseFeed = openHomeTab,
             // `/space` needs the session's cookies, so a wall here is cleared in the app's own web
@@ -101,12 +101,12 @@ internal fun EntryProviderScope<NavKey>.spaceEntries(nav: StackEntryScope) = wit
         )
     }
 
-    entry<MyCommentsKey> {
+    entry<MyCommentsKey> { key ->
         val viewModel: MyCommentsViewModel =
             viewModel(factory = MyCommentsViewModel.factory(container))
         MyCommentsRoute(
             viewModel = viewModel,
-            onBack = { backStack.removeLastOrNull() },
+            onBack = { pop(key) },
             // The floor rides along, so the thread opens on the comment rather than at its top.
             onCommentClick = { postId, floor -> backStack.add(PostDetailKey(postId, floor)) },
             onBrowseFeed = openHomeTab,
@@ -127,7 +127,7 @@ internal fun EntryProviderScope<NavKey>.spaceEntries(nav: StackEntryScope) = wit
             )
         FollowRoute(
             viewModel = viewModel,
-            onBack = { backStack.removeLastOrNull() },
+            onBack = { pop(key) },
             onUserClick = openSpace,
             // `/fans` only exists for the signed-in user, so it follows the app's rule for
             // authenticated pages: the session's own web view, never the system browser.
@@ -140,14 +140,14 @@ internal fun EntryProviderScope<NavKey>.spaceEntries(nav: StackEntryScope) = wit
         )
     }
 
-    entry<AssetsKey> {
+    entry<AssetsKey> { key ->
         val viewModel: AssetsViewModel =
             viewModel(factory = AssetsViewModel.factory(container))
         val attendance = pendingAttendance.pending
         LaunchedEffect(attendance) { pendingAttendance.take()?.let(viewModel::signInForToday) }
         AssetsRoute(
             viewModel = viewModel,
-            onBack = { backStack.removeLastOrNull() },
+            onBack = { pop(key) },
             onChickenLedger = { backStack.add(CreditKey) },
             onStardust = { backStack.add(StardustKey) },
             // In-app, not the system browser: a Cloudflare pass earned out there lands in
@@ -159,12 +159,12 @@ internal fun EntryProviderScope<NavKey>.spaceEntries(nav: StackEntryScope) = wit
         )
     }
 
-    entry<CreditKey> {
+    entry<CreditKey> { key ->
         val viewModel: CreditViewModel =
             viewModel(factory = CreditViewModel.factory(container))
         CreditRoute(
             viewModel = viewModel,
-            onBack = { backStack.removeLastOrNull() },
+            onBack = { pop(key) },
             // `/credit` needs the session's cookies, so it opens in the app's own web view
             // like every other authenticated page. It is now the fallback rather than the
             // destination: the native list above is the ledger, and this is where a
@@ -181,7 +181,7 @@ internal fun EntryProviderScope<NavKey>.spaceEntries(nav: StackEntryScope) = wit
         )
     }
 
-    entry<StardustKey> {
+    entry<StardustKey> { key ->
         val viewModel: StardustViewModel = viewModel(factory = StardustViewModel.factory(container))
         val state by viewModel.uiState.collectAsStateWithLifecycle()
         // The ledger URL is per-member, so it exists only once the profile call has said who
@@ -189,7 +189,7 @@ internal fun EntryProviderScope<NavKey>.spaceEntries(nav: StackEntryScope) = wit
         val ledgerUrl = state.uid?.let { NodeSeekSite.BASE_URL + NodeSeekSite.stardustPath(it) }
         StardustRoute(
             viewModel = viewModel,
-            onBack = { backStack.removeLastOrNull() },
+            onBack = { pop(key) },
             // The ledger needs the session's cookies, so it opens in-app like every other
             // authenticated page rather than in the cookie-less system browser.
             onOpenBrowser = {

@@ -428,7 +428,7 @@ private class NativeShell(
         ) {
             val dropped = mirrors.getValue(destination).platformPopped(navigationController.viewControllers.size)
             val stack = stacks.getValue(destination)
-            repeat(dropped) { stack.removeLastOrNull() }
+            repeat(dropped) { if (stack.size > 1) stack.removeLastOrNull() }
             flushReleases()
             if (deferredSyncs.remove(destination)) sync(destination)
         }

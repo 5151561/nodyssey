@@ -24,9 +24,9 @@ import io.github.nodyssey.ui.tools.RulingViewModel
  * for the capture rules they all share.
  */
 internal fun EntryProviderScope<NavKey>.toolsEntries(nav: StackEntryScope) = with(nav) {
-    entry<CommunityToolsKey> {
+    entry<CommunityToolsKey> { key ->
         CommunityToolsScreen(
-            onBack = { backStack.removeLastOrNull() },
+            onBack = { pop(key) },
             onAward = { backStack.add(AwardKey) },
             onProviders = { openWebUrl(NodeSeekSite.BASE_URL + NodeSeekSite.PROVIDERS_PATH) },
             onFriends = { openWebUrl(NodeSeekSite.BASE_URL + NodeSeekSite.FRIENDS_PATH) },
@@ -38,22 +38,22 @@ internal fun EntryProviderScope<NavKey>.toolsEntries(nav: StackEntryScope) = wit
         )
     }
 
-    entry<ReportCompareKey> {
+    entry<ReportCompareKey> { key ->
         val viewModel: ReportCompareViewModel =
             viewModel(factory = ReportCompareViewModel.factory(container))
         ReportCompareRoute(
             viewModel = viewModel,
-            onBack = { backStack.removeLastOrNull() },
+            onBack = { pop(key) },
             onOpenPost = { postId, floor -> backStack.add(PostDetailKey(postId, floor = floor)) },
         )
     }
 
-    entry<AwardKey> {
+    entry<AwardKey> { key ->
         val viewModel: AwardViewModel =
             viewModel(factory = AwardViewModel.factory(container))
         AwardRoute(
             viewModel = viewModel,
-            onBack = { backStack.removeLastOrNull() },
+            onBack = { pop(key) },
             onPostClick = { backStack.add(PostDetailKey(it)) },
             // 加精 asks for a web view in one place only — the error state — so this is a
             // challenge to be cleared rather than a page to be browsed, and `openWebUrl`'s
@@ -65,32 +65,32 @@ internal fun EntryProviderScope<NavKey>.toolsEntries(nav: StackEntryScope) = wit
         )
     }
 
-    entry<LuckyKey> {
+    entry<LuckyKey> { key ->
         val viewModel: LuckyViewModel =
             viewModel(factory = LuckyViewModel.factory(container))
         LuckyRoute(
             viewModel = viewModel,
-            onBack = { backStack.removeLastOrNull() },
+            onBack = { pop(key) },
             onOpenBrowser = openWebUrl,
         )
     }
 
-    entry<InviteKey> {
+    entry<InviteKey> { key ->
         val viewModel: InviteViewModel =
             viewModel(factory = InviteViewModel.factory(container))
         InviteRoute(
             viewModel = viewModel,
-            onBack = { backStack.removeLastOrNull() },
+            onBack = { pop(key) },
             onBuyOnSite = { backStack.add(inviteWebKey(siteTitle)) },
         )
     }
 
-    entry<RulingKey> {
+    entry<RulingKey> { key ->
         val viewModel: RulingViewModel =
             viewModel(factory = RulingViewModel.factory(container))
         RulingRoute(
             viewModel = viewModel,
-            onBack = { backStack.removeLastOrNull() },
+            onBack = { pop(key) },
             onPostClick = { postId, floor ->
                 backStack.add(PostDetailKey(postId, floor = floor?.toString()))
             },

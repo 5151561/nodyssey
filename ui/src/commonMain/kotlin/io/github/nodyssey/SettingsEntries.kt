@@ -45,12 +45,12 @@ import kotlinx.coroutines.launch
  * for the capture rules they all share.
  */
 internal fun EntryProviderScope<NavKey>.settingsEntries(nav: StackEntryScope) = with(nav) {
-    entry<SettingsKey> {
+    entry<SettingsKey> { key ->
         val viewModel: SettingsViewModel =
             viewModel(factory = SettingsViewModel.factory(container))
         SettingsRoute(
             viewModel = viewModel,
-            onBack = { backStack.removeLastOrNull() },
+            onBack = { pop(key) },
             onOpenTheme = { backStack.add(ThemeSettingsKey) },
             onOpenNotifications = { backStack.add(NotificationSettingsKey) },
             onOpenProxy = { backStack.add(ProxySettingsKey) },
@@ -70,36 +70,36 @@ internal fun EntryProviderScope<NavKey>.settingsEntries(nav: StackEntryScope) = 
             viewModel(key = "title-keywords-$kind", factory = TitleKeywordsViewModel.factory(container, kind))
         TitleKeywordsRoute(
             viewModel = viewModel,
-            onBack = { backStack.removeLastOrNull() },
+            onBack = { pop(key) },
         )
     }
 
-    entry<ThemeSettingsKey> {
+    entry<ThemeSettingsKey> { key ->
         val viewModel: ThemeSettingsViewModel =
             viewModel(factory = ThemeSettingsViewModel.factory(container))
         ThemeSettingsRoute(
             viewModel = viewModel,
-            onBack = { backStack.removeLastOrNull() },
+            onBack = { pop(key) },
         )
     }
 
     // Nothing navigates here since 主题 took these controls inline; kept so that a back stack saved
     // while it was on top still restores. See `DynamicColorScreen`.
-    entry<DynamicColorKey> {
+    entry<DynamicColorKey> { key ->
         val viewModel: ThemeSettingsViewModel =
             viewModel(factory = ThemeSettingsViewModel.factory(container))
         DynamicColorRoute(
             viewModel = viewModel,
-            onBack = { backStack.removeLastOrNull() },
+            onBack = { pop(key) },
         )
     }
 
-    entry<NotificationSettingsKey> {
+    entry<NotificationSettingsKey> { key ->
         val viewModel: NotificationSettingsViewModel =
             viewModel(factory = NotificationSettingsViewModel.factory(container))
         NotificationSettingsRoute(
             viewModel = viewModel,
-            onBack = { backStack.removeLastOrNull() },
+            onBack = { pop(key) },
             // 绑定 Telegram lives on 联系方式 (d6 3/4), the site's own binding entry.
             onOpenTelegram = { backStack.add(AccountContactKey) },
             onOpenAlertKeywords = { backStack.add(TitleKeywordsKey(alerts = true)) },
@@ -107,26 +107,26 @@ internal fun EntryProviderScope<NavKey>.settingsEntries(nav: StackEntryScope) = 
         )
     }
 
-    entry<TrackedThreadsKey> {
+    entry<TrackedThreadsKey> { key ->
         val viewModel: TrackedThreadsViewModel =
             viewModel(factory = TrackedThreadsViewModel.factory(container))
         TrackedThreadsRoute(
             viewModel = viewModel,
-            onBack = { backStack.removeLastOrNull() },
+            onBack = { pop(key) },
             onOpenThread = { postId -> backStack.add(PostDetailKey(postId)) },
         )
     }
 
-    entry<ProxySettingsKey> {
+    entry<ProxySettingsKey> { key ->
         val viewModel: ProxySettingsViewModel =
             viewModel(factory = ProxySettingsViewModel.factory(container))
         ProxySettingsRoute(
             viewModel = viewModel,
-            onBack = { backStack.removeLastOrNull() },
+            onBack = { pop(key) },
         )
     }
 
-    entry<DohSettingsKey> {
+    entry<DohSettingsKey> { key ->
         // Null on a platform that cannot apply a DoH server at all, where the row in 设置
         // that leads here is not drawn either. Nothing is drawn if it is reached some other
         // way, which is the honest answer for a screen whose every control would write a
@@ -136,12 +136,12 @@ internal fun EntryProviderScope<NavKey>.settingsEntries(nav: StackEntryScope) = 
                 viewModel(factory = DohSettingsViewModel.factory(doh))
             DohSettingsRoute(
                 viewModel = viewModel,
-                onBack = { backStack.removeLastOrNull() },
+                onBack = { pop(key) },
             )
         }
     }
 
-    entry<NetworkCheckKey> {
+    entry<NetworkCheckKey> { key ->
         // Null where the platform has no implementation, where the row in 设置 that leads
         // here is not drawn either — the same treatment DohSettingsKey above gets, for the
         // same reason.
@@ -150,17 +150,17 @@ internal fun EntryProviderScope<NavKey>.settingsEntries(nav: StackEntryScope) = 
                 viewModel(factory = NetworkCheckViewModel.factory(diagnostics))
             NetworkCheckRoute(
                 viewModel = viewModel,
-                onBack = { backStack.removeLastOrNull() },
+                onBack = { pop(key) },
             )
         }
     }
 
-    entry<AboutAppKey> {
+    entry<AboutAppKey> { key ->
         val viewModel: AboutAppViewModel =
             viewModel(factory = AboutAppViewModel.factory(container))
         AboutAppRoute(
             viewModel = viewModel,
-            onBack = { backStack.removeLastOrNull() },
+            onBack = { pop(key) },
             onOpenChangelog = { backStack.add(ChangelogKey) },
             onOpenHelp = { backStack.add(HelpKey) },
             onOpenLicenses = { backStack.add(OpenSourceLicensesKey) },
@@ -168,10 +168,10 @@ internal fun EntryProviderScope<NavKey>.settingsEntries(nav: StackEntryScope) = 
         )
     }
 
-    entry<HelpKey> {
+    entry<HelpKey> { key ->
         val scope = rememberCoroutineScope()
         HelpRoute(
-            onBack = { backStack.removeLastOrNull() },
+            onBack = { pop(key) },
             // Clearing the flag is the whole of "show it again": the root draws 新手引导 whenever it
             // is false, and 使用帮助 is two screens deep in the stack it draws over. Popping to the
             // root as well would be a second answer to the same question, and the wrong one — the
@@ -180,10 +180,10 @@ internal fun EntryProviderScope<NavKey>.settingsEntries(nav: StackEntryScope) = 
         )
     }
 
-    entry<AboutCommunityKey> {
+    entry<AboutCommunityKey> { key ->
         val copyRss = rememberSilentClipboardCopy()
         AboutCommunityScreen(
-            onBack = { backStack.removeLastOrNull() },
+            onBack = { pop(key) },
             onOpenAboutSite = {
                 backStack.add(
                     WebKey(
@@ -206,12 +206,12 @@ internal fun EntryProviderScope<NavKey>.settingsEntries(nav: StackEntryScope) = 
         )
     }
 
-    entry<PrivacyKey> {
+    entry<PrivacyKey> { key ->
         val privacyViewModel: PrivacyViewModel =
             viewModel(factory = PrivacyViewModel.factory(container))
         PrivacyRoute(
             viewModel = privacyViewModel,
-            onBack = { backStack.removeLastOrNull() },
+            onBack = { pop(key) },
             // 「在浏览器中打开原文」 says the browser and means it — the terms are a public
             // page, and a reader checking what they agreed to may well want it outside the
             // app that is quoting it. The web view below is the fallback for when no
@@ -231,20 +231,20 @@ internal fun EntryProviderScope<NavKey>.settingsEntries(nav: StackEntryScope) = 
         )
     }
 
-    entry<ChangelogKey> {
+    entry<ChangelogKey> { key ->
         val changelogViewModel: ChangelogViewModel =
             viewModel(factory = ChangelogViewModel.factory(container))
         ChangelogRoute(
             viewModel = changelogViewModel,
-            onBack = { backStack.removeLastOrNull() },
+            onBack = { pop(key) },
             onOpenReleases = { openExternalUrl(AppLinks.RELEASES) },
             onOpenUri = { openExternalUrl(it) },
         )
     }
 
-    entry<OpenSourceLicensesKey> {
+    entry<OpenSourceLicensesKey> { key ->
         OpenSourceLicensesScreen(
-            onBack = { backStack.removeLastOrNull() },
+            onBack = { pop(key) },
             onOpenUri = openExternalUrl,
         )
     }

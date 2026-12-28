@@ -893,6 +893,37 @@ private fun stackScopedEntryProvider(
 }
 
 /**
+ * Pops [key] off this stack without ever removing the root entry or an unrelated screen underneath.
+ *
+ * A screen animating out stays composed for the length of its exit transition, so a second tap on
+ * its back arrow — or a race between a manual close and an auto-close (sign-in, web view, publish) —
+ * can invoke its exit callback twice. Popping blindly removes whatever sits underneath, which on a
+ * depth-2 stack empties the stack and crashes `NavDisplay`, and on a deeper stack skips a screen.
+ *
+ * In a two-pane layout ([listDetailExpanded]), a [PaneRole.LIST] screen (`SearchKey`,
+ * `UserSpaceKey`) remains visible beside the [PaneRole.DETAIL] screens opened from it; tapping its
+ * back arrow dismisses that list together with the details sitting above it.
+ *
+ * @return `true` if [key] was removed; callers that replace the screen only push the successor when
+ *   this returns `true`.
+ */
+internal fun MutableList<NavKey>.popEntry(
+    key: NavKey,
+    listDetailExpanded: Boolean = false,
+): Boolean {
+    val index = indexOfLast { it === key }
+    if (index <= 0) return false
+    val isTop = index == lastIndex
+    val isVisibleListPane =
+        listDetailExpanded &&
+            paneRoleOf(key) == PaneRole.LIST &&
+            ((index + 1) until size).all { paneRoleOf(this[it]) == PaneRole.DETAIL }
+    if (!isTop && !isVisibleListPane) return false
+    while (size > index) removeAt(lastIndex)
+    return true
+}
+
+/**
  * Puts [key] on top of this stack: pushed when it is not already there, and otherwise uncovered by
  * popping what sits above it.
  *

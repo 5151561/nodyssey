@@ -112,4 +112,8 @@ internal class StackEntryScope(
     val pendingComposerShare: PendingComposerShare,
     /** A launcher 签到 waiting for 账户与成长; one for the whole app. */
     val pendingAttendance: PendingAttendance,
-)
+) {
+    /** Pops [key] from [backStack]; see [popEntry]. */
+    fun pop(key: NavKey): Boolean =
+        backStack.popEntry(key, listDetailExpanded = isListDetailExpanded())
+}

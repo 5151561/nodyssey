@@ -81,7 +81,7 @@ internal fun EntryProviderScope<NavKey>.tabRootEntries(nav: StackEntryScope) = w
             // A user result now has a screen of its own, so it stays in the app. Finding
             // yourself in search must open the same self-shaped space 我的 opens.
             onUserClick = openSpace,
-            onBack = { backStack.removeLastOrNull() },
+            onBack = { pop(key) },
             onSignIn = { backStack.add(SignInKey) },
             onVerify = { backStack.add(WebKey(it, siteTitle, WebViewGoal.CHALLENGE)) },
             // No `onNavigationBarHiddenChanged`: 搜索 is not a tab root any more, so on a phone the
@@ -127,7 +127,7 @@ internal fun EntryProviderScope<NavKey>.tabRootEntries(nav: StackEntryScope) = w
         MessageThreadRoute(
             viewModel = viewModel,
             showBackButton = !(isListDetailExpanded() && backStack.showsListPane()),
-            onBack = { backStack.removeLastOrNull() },
+            onBack = { pop(key) },
             onSignIn = { backStack.add(SignInKey) },
             onVerify = { url ->
                 backStack.add(WebKey(url, siteTitle, WebViewGoal.CHALLENGE))

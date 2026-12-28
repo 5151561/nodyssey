@@ -61,7 +61,7 @@ internal fun EntryProviderScope<NavKey>.threadEntries(nav: StackEntryScope) = wi
         ImageViewerScreen(
             urls = key.urls,
             initialIndex = key.index,
-            onClose = { backStack.removeLastOrNull() },
+            onClose = { pop(key) },
             // The browser, even for an image hosted on nodeseek.com: this one is the user
             // reaching for downloading and sharing, which is the browser's job and not
             // something the session's web view does better.
@@ -114,7 +114,7 @@ internal fun EntryProviderScope<NavKey>.threadEntries(nav: StackEntryScope) = wi
             // is a different page.
             replyCovered = backStack.lastOrNull() !== key,
             showBackButton = !(isListDetailExpanded() && backStack.showsListPane()),
-            onBack = { backStack.removeLastOrNull() },
+            onBack = { pop(key) },
             onOpenBrowser = openWebUrl,
             // A link to this same thread stays on this screen; see [PostDetailViewModel.openLinkInPlace].
             onLinkClick = { url -> if (!viewModel.openLinkInPlace(url)) openContentUrl(url) },
@@ -176,7 +176,7 @@ internal fun EntryProviderScope<NavKey>.threadEntries(nav: StackEntryScope) = wi
                 ?: (NodeSeekSite.BASE_URL + NodeSeekSite.NEW_DISCUSSION_PATH)
         PostComposerRoute(
             viewModel = viewModel,
-            onClose = { backStack.removeLastOrNull() },
+            onClose = { pop(key) },
             onSignIn = {
                 backStack.add(SignInKey)
             },
@@ -187,10 +187,11 @@ internal fun EntryProviderScope<NavKey>.threadEntries(nav: StackEntryScope) = wi
                 backStack.add(WebKey(webUrl, siteTitle, WebViewGoal.MANAGE))
             },
             onPublished = { postId ->
-                backStack.removeLastOrNull()
                 // An edit returns to the thread it came from, which is already underneath —
                 // pushing it again would stack a second copy of the screen being updated.
-                if (key.edit == null) postId?.let { backStack.add(PostDetailKey(it)) }
+                if (pop(key) && key.edit == null) {
+                    postId?.let { backStack.add(PostDetailKey(it)) }
+                }
             },
         )
     }
