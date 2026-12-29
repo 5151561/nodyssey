@@ -1,7 +1,7 @@
 name: CI
 
-# Every push to main and every pull request. The point of phase three is that a regression fails here
-# rather than on someone's phone, so all four gates below are required — none of them is advisory.
+# Every push to main and every pull request. The point is that a regression fails here rather than
+# on someone's phone, so every gate below is required — none of them is advisory.
 on:
   push:
     branches: [main]
@@ -21,9 +21,71 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    outputs:
+      apple-relevant: ${{ steps.apple-filter.outputs.changed }}
 
     steps:
       - uses: actions/checkout@v7
+        with:
+          # Depth 2 keeps `HEAD^1` on pull_request merge commits so the Apple path filter below can
+          # diff the PR without fetching full history.
+          fetch-depth: 2
+
+      # Decide whether the macOS Native job below needs to run. Keeping this inside `build` rather
+      # than using workflow-level `paths:` filters means unrelated PRs still report every job cleanly
+      # (a job skipped by `if:` is treated as passing by branch protection, whereas a workflow
+      # filtered by `paths:` stays stuck in "Expected — Waiting for status"). On `workflow_dispatch`,
+      # or whenever the base commit cannot be resolved (initial push, force-push), fail open and run
+      # the Apple check.
+      - name: Check for Apple / KMP changes
+        id: apple-filter
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BEFORE_SHA: ${{ github.event.before }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          base_sha=""
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            if git rev-parse --verify -q HEAD^2 >/dev/null; then
+              base_sha="HEAD^1"
+            elif [ -n "$PR_BASE_SHA" ]; then
+              base_sha="$PR_BASE_SHA"
+            fi
+          elif [ "$EVENT_NAME" = "push" ]; then
+            if [ -n "$BEFORE_SHA" ] && [ "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ]; then
+              base_sha="$BEFORE_SHA"
+            fi
+          fi
+
+          if [ -z "$base_sha" ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if ! git cat-file -e "${base_sha}^{commit}" 2>/dev/null; then
+            if ! git fetch --no-tags --depth=1 origin "$base_sha" 2>/dev/null; then
+              echo "changed=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+
+          if ! changed_files=$(git diff --name-only "$base_sha" HEAD); then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if printf '%s\n' "$changed_files" | grep -qE '^(shared|ui|designsys|richtext|iosapp|gradle|build-logic)/|^(build\.gradle\.kts|settings\.gradle\.kts|gradle\.properties|compose-stability\.conf|\.github/workflows/ci\.yml)$'; then
+            echo "Apple/KMP-relevant files changed; apple-native job will run."
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No Apple/KMP-relevant files changed; apple-native job will be skipped."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Set up JDK 21
         uses: actions/setup-java@v5
@@ -63,10 +125,11 @@ jobs:
       # Unqualified so every module runs its own tests — `:app:testDebugUnitTest` would compile the
       # library modules but never execute a single test of theirs.
       #
-      # `testAndroidHostTest` is the second name because `:shared` and `:designsys` are Kotlin
-      # Multiplatform modules and have no build types to name a task after. Their tests are
-      # `commonTest`, and this runs them on the host JVM; the Apple targets compile the same sources
-      # but only on a Mac, which is why `:shared:macosArm64Test` is a local gate and not one here.
+      # `testAndroidHostTest` is the second name because `:shared`, `:ui`, `:designsys` and
+      # `:richtext` are Kotlin Multiplatform library modules and have no build types to name a task
+      # after. This runs their `commonTest` and `androidHostTest` suites on the host JVM; the Apple
+      # targets are compiled and tested on macOS by the `apple-native` job below when KMP/Apple files
+      # change.
       #
       # `jvmTest` is the third, and it is a different platform rather than a second name for the same
       # one: it runs the common tests again on the desktop JVM, and it is what runs `:gallery` — the
@@ -96,9 +159,9 @@ jobs:
       # A Room schema is checked in per version. If codegen produced a different one, the entity change
       # needs either a version bump and a migration, or a deliberate re-export — not a silent diff.
       #
-      # Any module's `schemas/` directory, not `app/schemas` by name: only `:app` declares a database
-      # today, and a second module that grows one must not be able to add it without this gate
-      # noticing.
+      # Any module's `schemas/` directory, not `shared/schemas` by name: only `:shared` declares a
+      # Room database today, and another module that grows one must not be able to add it without
+      # this gate noticing.
       #
       # `git status`, not `git diff`: a version bump writes a *new* file, and an untracked file is
       # invisible to `git diff` — the gate would have passed in silence on exactly the change it
@@ -122,10 +185,11 @@ jobs:
       # prevent a repeat while `composer_*` names exist in both modules. Nested `<item>` entries are
       # skipped: they only exist inside a parent (a style, an array) and never merge on their own.
       #
-      # `:designsys` is no longer one of the modules this can catch, and for the better reason: its
-      # strings are Compose resources now (step B3), read through a generated Kotlin object rather
-      # than merged into the application's resource table, so nothing can override them silently.
-      # The check stays because `:core` and `:app` still both declare `res/values`.
+      # Only `:app` declares Android `res/values` today — `:designsys` and `:ui` keep their strings
+      # in Compose Resources, read through a generated Kotlin object rather than merged into the
+      # application's resource table, and the old `:core` module no longer exists. The check stays as
+      # a cheap guard so any future library module that introduces Android `res/values` cannot
+      # silently collide with `:app`.
       - name: Check no two modules declare the same res/values resource
         run: |
           declared=$(for dir in */src/*/res/values*; do
@@ -217,5 +281,60 @@ jobs:
             smoke/build/outputs/androidTest-results/
             smoke/build/outputs/connected_android_test_additional_output/
             device-failure-dump/
+          retention-days: 14
+          if-no-files-found: ignore
+
+  apple-native:
+    needs: build
+    if: needs.build.outputs.apple-relevant == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      # The KMP library modules also declare an Android target, so Gradle configuration fails on a
+      # macOS runner unless an Android SDK is present. Mirrors `release.yml`'s `ios` job.
+      - name: Set up the Android SDK
+        uses: android-actions/setup-android@v4
+
+      # Cache the Kotlin/Native toolchain (`~/.konan`), which lives outside `GRADLE_USER_HOME`.
+      - name: Cache the Kotlin/Native toolchain
+        uses: actions/cache@v6
+        with:
+          path: ~/.konan
+          key: konan-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
+          restore-keys: konan-${{ runner.os }}-
+
+      # Pinned to v5 for the licensing reason spelled out in the `build` job above.
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v5
+        with:
+          # Only main writes the shared cache, so a pull request cannot poison it for everyone else.
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+
+      # Runs the Kotlin/Native common + apple test suites (`:shared:macosArm64Test` and
+      # `:richtext:macosArm64Test`) and compiles the iOS klibs up through `:iosapp` (covering
+      # `iosMain` across `:shared`, `:designsys`, `:ui` and `:iosapp`) without linking the full
+      # static framework or building an unsigned `.ipa` — that remains in `release.yml`.
+      - name: Run Kotlin/Native tests and Apple compilation check
+        run: ./gradlew :shared:macosArm64Test :richtext:macosArm64Test :iosapp:compileKotlinIosArm64
+
+      - name: Upload Apple test reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: apple-native-reports
+          path: |
+            shared/build/reports/tests/macosArm64Test/
+            shared/build/test-results/macosArm64Test/
+            richtext/build/reports/tests/macosArm64Test/
+            richtext/build/test-results/macosArm64Test/
           retention-days: 14
           if-no-files-found: ignore
