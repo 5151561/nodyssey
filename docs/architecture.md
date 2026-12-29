@@ -243,8 +243,9 @@
 - **`peek()` 只读不发布，`sync()` 才发布，这个区分是承重的。** WebView 每 500ms 轮询用 `peek()`，
   `sync()` 只在 `onDispose` 调一次。发布会顶 `generation` → 清缓存 → 开始请求；
   在用户还在勾 Cloudflare 勾选框时这么做，等于朝一个进行中的挑战打一串非浏览器流量，
-  能把一个本来能过的挑战变成过不去的。同理，`cf_chl_*` 这类挑战中间态 cookie
-  必须排除在 fingerprint 之外（`isCloudflareNoise`，`cf_clearance` 例外）。
+  能把一个本来能过的挑战变成过不去的。同理，`cf_chl_*` 等 Cloudflare cookie 以及 `cf_clearance`
+  都排除在账号 `fingerprint` 之外（`isCloudflareCookie`）；`cf_clearance` 单独走 `clearanceFingerprints`
+  与 `clearanceGeneration`，这样通过验证仍会推进 `generation` 并刷新内容，而不会把登录用户的阅读记录和缓存当成换号清掉。
 - **会话变化后先调用 `PostRepository.prepareSession()`，再重建 Pager。** 列表和详情共享同一代的缓存处理结果。顺序反了，
   `FeedRemoteMediator.initialize()` 会返回 `SKIP_INITIAL_REFRESH`，
   刚登录的用户会继续读未登录时抓的那份列表——这个 bug 真实存在过，

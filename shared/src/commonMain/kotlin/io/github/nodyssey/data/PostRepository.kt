@@ -210,7 +210,7 @@ interface PostRepository {
     /** All open destinations observe the same generation. Expire the previous snapshot once. */
     suspend fun prepareSession(state: SessionState, initial: Boolean) {
         val cleared = reconcileSession(state.isSignedIn, state.fingerprint)
-        if (!initial && state.isSignedIn && !cleared) invalidateCaches()
+        if (!initial && !cleared) invalidateCaches()
     }
 
     /** The cached thread, emitting null until page 1 has ever been fetched. */

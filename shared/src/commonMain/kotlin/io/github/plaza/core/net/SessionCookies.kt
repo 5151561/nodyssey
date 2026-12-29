@@ -29,11 +29,12 @@ class SessionCookies(
      * refreshes.
      */
     fun snapshot(): CookieSnapshot {
-        // The two booleans look everywhere a session can land; the fingerprint stays on the one
-        // origin the app actually fetches from. See [SiteConfig.sessionUrls] for the first half, and
-        // the note below for why mixing the second half's inputs would be a mistake: the fingerprint
-        // is what invalidates caches, and cookies from a host nothing is fetched from would churn it
-        // for content that did not change.
+        // The two booleans and clearance set look everywhere a session or clearance can land; the
+        // fingerprint stays on the one origin the app actually fetches from and tracks non-Cloudflare
+        // site cookies only. See [SiteConfig.sessionUrls] for the first half, and the note below for
+        // why mixing the second half's inputs — or `cf_clearance` — would be a mistake: the
+        // fingerprint identifies the signed-in account for cache ownership, while clearance renewal
+        // is tracked separately so passing a challenge refreshes content without wiping local state.
         val pairs = config.sessionUrls.flatMap(::cookiePairs)
         val clearances = pairs.filter { (name, value) -> name == CLEARANCE_COOKIE && value.isNotBlank() }
             .map { it.second.hashCode() }.toSet()
@@ -46,7 +47,7 @@ class SessionCookies(
             clearanceFingerprints = clearances,
             fingerprint =
             cookiePairs(config.baseUrl)
-                .filterNot { (name, _) -> isCloudflareNoise(name) || isOurs(name) }
+                .filterNot { (name, _) -> isCloudflareCookie(name) || isOurs(name) }
                 .sortedBy { (name, _) -> name }
                 .joinToString(";") { (name, value) -> "$name=$value" }
                 .hashCode(),
@@ -111,17 +112,18 @@ class SessionCookies(
 
     /**
      * True for the cookies Cloudflare manages on its own schedule: the bot-management cookie, the
-     * per-visitor id, and the challenge intermediates that churn on every tick of a live challenge.
+     * per-visitor id, the challenge intermediates that churn on every tick of a live challenge, and
+     * [CLEARANCE_COOKIE] itself.
      *
-     * That last group is why this is a prefix test rather than a list. A fingerprint that moved with
-     * them would fire a cache invalidation and a feed reload on every tick of a challenge the user is
-     * still solving — requests aimed at Cloudflare at the worst possible moment.
-     *
-     * [CLEARANCE_COOKIE] is the deliberate exception: it shares the prefix but it *is* the outcome.
+     * Excluding the challenge intermediates keeps a live challenge from firing cache invalidations
+     * on every tick. Excluding [CLEARANCE_COOKIE] as well keeps [CookieSnapshot.fingerprint] tied
+     * to the forum account rather than Cloudflare's clearance lifecycle: clearance updates are
+     * tracked separately in [CookieSnapshot.clearanceFingerprints] so completing a challenge still
+     * bumps session generation and refreshes content without wiping the account's cached threads,
+     * read marks, reading positions, or collected metadata.
      */
-    private fun isCloudflareNoise(name: String): Boolean =
-        name != CLEARANCE_COOKIE &&
-            (name.startsWith("__cf") || name.startsWith("_cf") || name.startsWith("cf_"))
+    private fun isCloudflareCookie(name: String): Boolean =
+        name.startsWith("__cf") || name.startsWith("_cf") || name.startsWith("cf_")
 
     private fun cookiePairs(url: String): List<Pair<String, String>> =
         store
@@ -157,7 +159,7 @@ class SessionCookies(
 data class CookieSnapshot(
     val isSignedIn: Boolean,
     val hasClearance: Boolean,
-    /** Changes whenever a deciding cookie is issued, renewed or cleared. */
+    /** Changes whenever a non-Cloudflare deciding cookie on the primary origin changes. */
     val fingerprint: Int,
     internal val clearanceFingerprints: Set<Int>,
 )

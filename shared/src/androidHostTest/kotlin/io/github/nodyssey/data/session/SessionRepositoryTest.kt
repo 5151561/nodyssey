@@ -54,18 +54,24 @@ class SessionRepositoryTest {
 
     /**
      * Clearing a challenge is a session change even though nobody signed in: the site will answer
-     * differently, which is exactly what the feed needs to know.
+     * differently, which is exactly what the feed needs to know. The account fingerprint must stay
+     * unchanged so passing a challenge does not look like switching accounts.
      */
     @Test
     fun `a renewed clearance cookie counts as a change`() {
+        setCookie("session=abc123")
         setCookie("cf_clearance=first")
         val before = repository.sync()
+        val readsBefore = repository.reads.current()
         assertTrue(before.hasClearance)
 
         setCookie("cf_clearance=second")
         val after = repository.sync()
 
+        assertEquals(before.fingerprint, after.fingerprint)
         assertEquals(before.generation + 1, after.generation)
+        assertEquals(after.generation, after.clearanceGeneration)
+        assertTrue("clearance renewal should retire in-flight reads", repository.reads.current() !== readsBefore)
     }
 
     @Test
