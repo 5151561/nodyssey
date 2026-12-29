@@ -188,7 +188,6 @@ fun SearchRoute(
         onBack = onBack,
         onRetry = viewModel::retryUsers,
         onSignIn = onSignIn,
-        // The address comes off the failure now, not from a rebuilt search URL.
         onVerify = onVerify,
         modifier = modifier,
         onNavigationBarHiddenChanged = onNavigationBarHiddenChanged,
@@ -786,7 +785,14 @@ private fun SearchResults(
             SiteErrorState(
                 error = refresh.error.toSiteError(),
                 onRetry = posts::retry,
-                onOpenBrowser = { onVerify(refresh.error.toSiteError().webViewUrl(NodeSeekSite.BASE_URL)) },
+                onOpenBrowser = {
+                    val path = NodeSeekSite.postSearchPath(
+                        query = state.submittedQuery.orEmpty(),
+                        categorySlug = state.selectedBoard,
+                        sort = state.sort,
+                    )
+                    onVerify(refresh.error.toSiteError().webViewUrl(NodeSeekSite.BASE_URL + path))
+                },
                 onSignIn = onSignIn,
                 onVerify = onVerify,
             )

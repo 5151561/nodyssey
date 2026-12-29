@@ -104,6 +104,7 @@ object NodeSeekSite {
                 privatePost = Selectors.PRIVATE_POST_MARKERS,
                 rateLimit = Selectors.RATE_LIMIT_MARKERS,
                 searchPath = "/search",
+                guestSearchHosts = setOf("google.com", "www.google.com"),
                 shortQuery = Selectors.SEARCH_TOO_SHORT_MARKERS,
             ),
         )

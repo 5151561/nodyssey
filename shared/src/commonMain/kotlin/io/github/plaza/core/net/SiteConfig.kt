@@ -132,6 +132,8 @@ data class PageMarkers(
     val challenge: List<String> = CLOUDFLARE_CHALLENGE_MARKERS,
     val searchPath: String? = null,
     val shortQuery: List<String> = emptyList(),
+    /** External search providers the site redirects guests to instead of serving its own results. */
+    val guestSearchHosts: Set<String> = emptySet(),
 )
 
 /**

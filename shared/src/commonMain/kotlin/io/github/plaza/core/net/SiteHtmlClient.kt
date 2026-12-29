@@ -33,7 +33,7 @@ class SiteHtmlClient(
     override suspend fun getHtml(path: String): String = withContext(dispatchers.io) {
         val request = pageRequest(path)
         val response = transport.execute(request)
-        challengeDetector.detect(response.body, response.code, response.headers, request.url)?.let { failure ->
+        challengeDetector.detect(response.body, response.code, response.headers, request.url, response.url)?.let { failure ->
             throw SiteException(failure)
         }
         response.body

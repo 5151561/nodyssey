@@ -107,6 +107,19 @@ class ForumTransportTest {
     }
 
     @Test
+    fun `only a search redirected to the guest search provider prompts sign in`() = runTest {
+        val redirect = httpResponse("", url = "https://www.google.com/search?q=smart")
+        val inner = RecordingTransport(redirect, redirect, httpResponse("", url = request.url))
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val html = SiteHtmlClient(transport(inner), AppDispatchers(dispatcher, dispatcher), NodeSeekSite.CONFIG)
+        val search = NodeSeekSite.postSearchPath("smart", sort = FeedSort.POST_TIME)
+
+        assertEquals(SiteError.LoginRequired, assertFailsWith<SiteException> { html.getHtml(search) }.error)
+        assertEquals(SiteError.Unparsable, assertFailsWith<SiteException> { html.getHtml("/") }.error)
+        assertEquals(SiteError.Unparsable, assertFailsWith<SiteException> { html.getHtml(search) }.error)
+    }
+
+    @Test
     fun `a redirect to page one cannot fill the second page of a feed or thread`() = runTest {
         val inner = RecordingTransport(
             httpResponse(Fixtures.load("page-1.html")),

@@ -15,8 +15,20 @@ class ChallengeDetector(private val markers: PageMarkers) {
      *
      * [url] selects route-specific refusals and the address to open for a challenge.
      */
-    fun detect(html: String, statusCode: Int, headers: Map<String, String>, url: String): SiteError? {
+    fun detect(
+        html: String,
+        statusCode: Int,
+        headers: Map<String, String>,
+        url: String,
+        finalUrl: String = url,
+    ): SiteError? {
         accessFailure(html, statusCode, headers, url, markers)?.let { return it }
+        // The transport follows redirects. A guest search can finish with a successful foreign page.
+        if (url != finalUrl && markers.searchPath != null && WebUrl.parse(url)?.path == markers.searchPath &&
+            WebUrl.parse(finalUrl)?.host?.lowercase() in markers.guestSearchHosts
+        ) {
+            return SiteError.LoginRequired
+        }
         if (statusCode in 200..299 && markers.content.any(html::contains)) return null
 
         // Before the login markers, not after: see [PageMarkers.levelRequired] — the two refusals
