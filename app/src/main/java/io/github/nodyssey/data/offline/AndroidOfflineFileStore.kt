@@ -1,6 +1,8 @@
 package io.github.nodyssey.data.offline
 
 import android.os.StatFs
+import io.github.nodyssey.core.ActiveSite
+import io.github.nodyssey.core.Site
 import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
@@ -16,10 +18,17 @@ import java.util.concurrent.ConcurrentHashMap
  * interface's, and its one caller is in this module.
  */
 class AndroidOfflineFileStore(
-    /** `filesDir/offline`, not `cacheDir` — the system may empty a cache directory at will. */
-    private val root: File,
+    /** `filesDir/offline` (or `filesDir/offline-<site>`), not `cacheDir` — the system may empty a cache directory at will. */
+    val root: File,
+    /** Legacy shared `filesDir/offline` for non-default sites, read-only during one-time migration. */
+    private val legacyRoot: File? = null,
 ) : OfflineFileStore {
     private val images = File(root, "images")
+    private val legacyImages = legacyRoot?.let { File(it, "images") }
+    private val migrationMarker = File(root, LEGACY_MIGRATION_MARKER)
+
+    @Volatile
+    private var legacyMigrated: Boolean = legacyRoot == null
 
     /**
      * In-memory index of stored image file names so [fileOf] (called on every Coil image request)
@@ -111,19 +120,115 @@ class AndroidOfflineFileStore(
         return free - bytes > OfflineFileStore.SPACE_FLOOR_BYTES
     }
 
+    override val needsLegacyMigration: Boolean
+        get() {
+            if (legacyMigrated) return false
+            val legacy = legacyImages ?: return false
+            if (migrationMarker.isFile || !legacy.isDirectory) {
+                legacyMigrated = true
+                return false
+            }
+            return true
+        }
+
+    override fun migrateFromLegacy(fileNames: Collection<String>) {
+        if (!needsLegacyMigration) return
+        synchronized(this) {
+            if (legacyMigrated) return
+            val legacy =
+                legacyImages ?: run {
+                    legacyMigrated = true
+                    return
+                }
+            if (migrationMarker.isFile || !legacy.isDirectory) {
+                legacyMigrated = true
+                return
+            }
+            val legacyEntries = legacy.list()?.toHashSet() ?: return
+            if (legacyEntries.isEmpty()) {
+                markLegacyMigrated()
+                return
+            }
+            var allCopied = true
+            val names = index()
+            for (name in fileNames) {
+                if (name !in legacyEntries) continue
+                val target = File(images, name)
+                if (target.isFile) {
+                    names.add(name)
+                    continue
+                }
+                val source = File(legacy, name)
+                if (!source.isFile) continue
+                val copied =
+                    runCatching {
+                        images.mkdirs()
+                        copyAtomically(source, target)
+                    }.isSuccess
+                if (copied) {
+                    names.add(name)
+                } else {
+                    allCopied = false
+                }
+            }
+            if (allCopied) {
+                markLegacyMigrated()
+            }
+        }
+    }
+
+    private fun copyAtomically(
+        source: File,
+        target: File,
+    ) {
+        val temp = File(images, "${target.name}.migrate.tmp")
+        try {
+            source.inputStream().use { input ->
+                temp.outputStream().use { output ->
+                    input.copyTo(output)
+                }
+            }
+            if (!temp.renameTo(target)) {
+                if (!target.isFile) {
+                    runCatching { source.copyTo(target, overwrite = true) }
+                        .onFailure { target.delete() }
+                        .getOrThrow()
+                }
+                temp.delete()
+            }
+        } catch (t: Throwable) {
+            temp.delete()
+            throw t
+        }
+    }
+
+    private fun markLegacyMigrated() {
+        runCatching {
+            root.mkdirs()
+            migrationMarker.createNewFile()
+        }
+        legacyMigrated = true
+    }
+
     companion object {
+        private const val LEGACY_MIGRATION_MARKER = ".legacy-migrated"
         private val HEX_CHARS = "0123456789abcdef".toCharArray()
         private val instances = ConcurrentHashMap<String, AndroidOfflineFileStore>()
 
         /**
-         * Opens the one directory downloads live in, sharing one in-memory index per canonical
+         * Opens the per-site directory downloads live in, sharing one in-memory index per canonical
          * directory so writes from the offline engine immediately become visible to Coil's
          * [OfflineImageInterceptor].
          */
-        fun of(filesDir: File): AndroidOfflineFileStore {
-            val offlineRoot = File(filesDir, "offline")
+        fun of(
+            filesDir: File,
+            site: Site = ActiveSite.current,
+        ): AndroidOfflineFileStore {
+            val offlineRoot = File(filesDir, offlineDirectoryName(site))
+            val legacyRoot =
+                if (site.storageSuffix.isNotEmpty()) File(filesDir, offlineDirectoryName(Site.DEFAULT)) else null
             val key = runCatching { offlineRoot.canonicalPath }.getOrElse { offlineRoot.absolutePath }
-            return instances.computeIfAbsent(key) { AndroidOfflineFileStore(offlineRoot) }
+            return instances.computeIfAbsent(key) { AndroidOfflineFileStore(offlineRoot, legacyRoot) }
         }
     }
 }

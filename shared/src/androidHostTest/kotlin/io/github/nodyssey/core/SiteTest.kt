@@ -1,6 +1,7 @@
 package io.github.nodyssey.core
 
 import io.github.nodyssey.data.local.databaseFileName
+import io.github.nodyssey.data.offline.offlineDirectoryName
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -34,6 +35,7 @@ class SiteTest {
     fun `nodeseek keeps unsuffixed storage names`() {
         assertEquals("", Site.NODESEEK.storageSuffix)
         assertEquals("nodeseek.db", databaseFileName(Site.NODESEEK))
+        assertEquals("offline", offlineDirectoryName(Site.NODESEEK))
     }
 
     /** And the second site is somewhere else entirely — see [databaseFileName] for why it must be. */
@@ -41,6 +43,8 @@ class SiteTest {
     fun `deepflood stores itself apart from nodeseek`() {
         assertNotEquals(databaseFileName(Site.NODESEEK), databaseFileName(Site.DEEPFLOOD))
         assertNotEquals(Site.NODESEEK.storageSuffix, Site.DEEPFLOOD.storageSuffix)
+        assertEquals("offline-deepflood", offlineDirectoryName(Site.DEEPFLOOD))
+        assertNotEquals(offlineDirectoryName(Site.NODESEEK), offlineDirectoryName(Site.DEEPFLOOD))
     }
 
     /** A stored value that no longer names a site must land on the default, not throw. */

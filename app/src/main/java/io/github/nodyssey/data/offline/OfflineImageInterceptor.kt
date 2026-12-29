@@ -17,10 +17,12 @@ import coil3.request.ImageResult
  */
 class OfflineImageInterceptor(
     private val files: AndroidOfflineFileStore,
+    private val ensureMigrated: suspend () -> Unit = {},
 ) : Interceptor {
     override suspend fun intercept(chain: Interceptor.Chain): ImageResult {
         val url = chain.request.data.toString()
         if (!url.startsWith("http://") && !url.startsWith("https://")) return chain.proceed()
+        if (files.needsLegacyMigration) ensureMigrated()
         val file = files.fileOf(url) ?: return chain.proceed()
         val request =
             chain.request

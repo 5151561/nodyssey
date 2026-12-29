@@ -2,6 +2,7 @@ package io.github.nodyssey.ios
 
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
+import io.github.nodyssey.core.ActiveSite
 import io.github.nodyssey.core.NodeSeekSite
 import io.github.nodyssey.core.net.DynamicSignTransport
 import io.github.nodyssey.core.net.ForumTransport
@@ -448,11 +449,15 @@ class IosAppContainer(
         NetworkUserSpaceRepository(jsonClient, dispatchers)
     }
 
+    internal val offlineFileStore: IosOfflineFileStore by lazy {
+        IosOfflineFileStore.of(applicationSupportDirectory(), ActiveSite.current)
+    }
+
     override val offlineLibrary: OfflineLibrary by lazy {
         RoomOfflineLibrary(
             dao = database.offlineDao(),
             remote = remotePosts,
-            files = IosOfflineFileStore.of(applicationSupportDirectory()),
+            files = offlineFileStore,
             // The app's own session, so a stored picture arrives under the same cookies and headers
             // as one on screen. Lazily for the reason the Android container gives about its client.
             images = UrlSessionOfflineImageSource { urlSession },

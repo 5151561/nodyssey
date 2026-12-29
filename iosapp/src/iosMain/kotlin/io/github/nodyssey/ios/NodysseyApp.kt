@@ -4,6 +4,7 @@ import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import io.github.nodyssey.core.NodeSeekSite
+import io.github.nodyssey.data.offline.RoomOfflineLibrary
 import io.github.nodyssey.nativeShellViewController
 import io.github.nodyssey.ui.settings.IosActiveSite
 import io.github.plaza.core.net.resolveWebKitUserAgent
@@ -148,5 +149,10 @@ object NodysseyApp {
     }
 
     private fun imageLoader(context: PlatformContext, container: IosAppContainer): ImageLoader =
-        nodysseyImageLoader(context) { container.urlSession }
+        nodysseyImageLoader(
+            context = context,
+            offlineFiles = container.offlineFileStore,
+            ensureOfflineMigrated = { (container.offlineLibrary as? RoomOfflineLibrary)?.ensureLegacyMigrated() },
+            session = { container.urlSession },
+        )
 }

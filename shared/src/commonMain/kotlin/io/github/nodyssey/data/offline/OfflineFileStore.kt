@@ -1,5 +1,18 @@
 package io.github.nodyssey.data.offline
 
+import io.github.nodyssey.core.Site
+
+/**
+ * What [site]'s offline root directory is called under app-private storage (`filesDir` on Android,
+ * Application Support on iOS).
+ *
+ * Mirrors [io.github.nodyssey.data.local.databaseFileName]: NodeSeek keeps `offline` (empty suffix)
+ * so installed devices keep reading their downloaded pictures untouched, while every other site
+ * gets `offline${site.storageSuffix}` (e.g. `offline-deepflood`) so its sweeps and clears cannot
+ * delete another site's files.
+ */
+fun offlineDirectoryName(site: Site): String = "offline${site.storageSuffix}"
+
 /**
  * Where downloaded pictures live, and the only place their names are decided.
  *
@@ -43,6 +56,27 @@ interface OfflineFileStore {
 
     /** Refuses a download that would leave the device with less than [SPACE_FLOOR_BYTES] of room. */
     fun hasRoomFor(bytes: Long): Boolean
+
+    /**
+     * Whether this store may still have unmigrated files in the legacy shared `offline/images`
+     * directory.
+     *
+     * Always false for the default site, false once [migrateFromLegacy] has completed, and false
+     * when no legacy directory exists — letting callers avoid querying the database on every read
+     * or sweep.
+     */
+    val needsLegacyMigration: Boolean
+        get() = false
+
+    /**
+     * Copies any files named in [fileNames] that are missing from this store out of the legacy
+     * shared `offline/images` directory, without moving or deleting the legacy copies (the default
+     * site may still reference them).
+     *
+     * Idempotent: files already present in this store are kept as-is, and once all referenced
+     * legacy files are accounted for, [needsLegacyMigration] becomes false.
+     */
+    fun migrateFromLegacy(fileNames: Collection<String>) = Unit
 
     companion object {
         /**

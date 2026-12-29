@@ -16,9 +16,9 @@ import coil3.network.cachecontrol.CacheControlCacheStrategy
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.transitionFactory
 import io.github.nodyssey.core.NodeSeekSite
-import io.github.nodyssey.data.offline.AndroidOfflineFileStore
 import io.github.nodyssey.data.offline.OfflineImageInterceptor
 import io.github.nodyssey.data.offline.OfflineWork
+import io.github.nodyssey.data.offline.RoomOfflineLibrary
 import io.github.nodyssey.di.AndroidAppContainer
 import io.github.nodyssey.di.DefaultAppContainer
 import io.github.nodyssey.image.AvifImageDecoder
@@ -211,7 +211,12 @@ open class NodysseyApp :
             .components {
                 // Ahead of the data-usage policy on purpose: a downloaded picture is already on
                 // this device, so 仅 Wi-Fi 加载图片 has nothing to defer about it.
-                add(OfflineImageInterceptor(AndroidOfflineFileStore.of(filesDir)))
+                add(
+                    OfflineImageInterceptor(
+                        files = container.offlineFileStore,
+                        ensureMigrated = { (container.offlineLibrary as? RoomOfflineLibrary)?.ensureLegacyMigrated() },
+                    ),
+                )
                 add(
                     ImageNetworkPolicyInterceptor(
                         // The interceptor is handed both rather than asking: which key means

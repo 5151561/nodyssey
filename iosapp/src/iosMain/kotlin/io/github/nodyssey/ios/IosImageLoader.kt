@@ -3,6 +3,8 @@ package io.github.nodyssey.ios
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.disk.DiskCache
+import coil3.intercept.Interceptor
+import coil3.memory.MemoryCache
 import coil3.network.NetworkClient
 import coil3.network.NetworkFetcher
 import coil3.network.NetworkHeaders
@@ -10,6 +12,7 @@ import coil3.network.NetworkRequest
 import coil3.network.NetworkResponse
 import coil3.network.NetworkResponseBody
 import coil3.network.cachecontrol.CacheControlCacheStrategy
+import coil3.request.ImageResult
 import io.github.nodyssey.core.NodeSeekSite
 import io.github.plaza.core.net.getBytes
 import io.github.plaza.core.toByteArray
@@ -34,11 +37,14 @@ import platform.Foundation.NSURLSession
 @OptIn(coil3.annotation.ExperimentalCoilApi::class)
 internal fun nodysseyImageLoader(
     context: PlatformContext,
+    offlineFiles: IosOfflineFileStore,
+    ensureOfflineMigrated: suspend () -> Unit = {},
     session: () -> NSURLSession,
 ): ImageLoader =
     ImageLoader
         .Builder(context)
         .components {
+            add(IosOfflineImageInterceptor(offlineFiles, ensureOfflineMigrated))
             add(
                 NetworkFetcher.Factory(
                     networkClient = { UrlSessionNetworkClient(session) },
@@ -80,6 +86,29 @@ internal fun nodysseyImageLoader(
                 .build()
         }
         .build()
+
+/**
+ * Draws a downloaded picture from the per-site offline store instead of fetching it from the
+ * network — the iOS counterpart of Android's `OfflineImageInterceptor`.
+ */
+private class IosOfflineImageInterceptor(
+    private val files: IosOfflineFileStore,
+    private val ensureMigrated: suspend () -> Unit,
+) : Interceptor {
+    override suspend fun intercept(chain: Interceptor.Chain): ImageResult {
+        val url = chain.request.data.toString()
+        if (!url.startsWith("http://") && !url.startsWith("https://")) return chain.proceed()
+        if (files.needsLegacyMigration) ensureMigrated()
+        val path = files.pathOf(url) ?: return chain.proceed()
+        val request =
+            chain.request
+                .newBuilder()
+                .data(path)
+                .memoryCacheKey(MemoryCache.Key(url))
+                .build()
+        return chain.withRequest(request).proceed()
+    }
+}
 
 /**
  * [NetworkClient] over `NSURLSession`.

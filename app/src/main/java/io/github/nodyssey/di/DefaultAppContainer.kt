@@ -2,6 +2,7 @@ package io.github.nodyssey.di
 
 import android.content.Context
 import coil3.SingletonImageLoader
+import io.github.nodyssey.core.ActiveSite
 import io.github.nodyssey.core.NodeSeekSite
 import io.github.nodyssey.core.NodysseyRelease
 import io.github.nodyssey.core.net.AppDns
@@ -162,6 +163,9 @@ interface AndroidAppContainer : AppContainer {
      * [okHttpClient], minus the cookie jar. See the builder for why the jar is the one thing removed.
      */
     val imageContentClient: OkHttpClient
+
+    /** Per-site offline image store shared between Coil's interceptor and the download engine. */
+    val offlineFileStore: AndroidOfflineFileStore
 
     /** 提醒关键词 and 追踪新回复's half of the background poll. Android-only: iOS has no poll yet. */
     val backgroundAlerts: BackgroundAlertChecker
@@ -572,11 +576,15 @@ class DefaultAppContainer(
         NetworkUserSpaceRepository(jsonClient, dispatchers)
     }
 
+    override val offlineFileStore: AndroidOfflineFileStore by lazy {
+        AndroidOfflineFileStore.of(appContext.filesDir, ActiveSite.current)
+    }
+
     override val offlineLibrary: OfflineLibrary by lazy {
         RoomOfflineLibrary(
             dao = database.offlineDao(),
             remote = remotePosts,
-            files = AndroidOfflineFileStore.of(appContext.filesDir),
+            files = offlineFileStore,
             // The app's own client, so a stored picture arrives under the same cookies and headers
             // as one on screen — see [OkHttpOfflineImageSource]. Lazily, because building it starts
             // the proxy machinery and a graph that never downloads anything should not pay for that.
