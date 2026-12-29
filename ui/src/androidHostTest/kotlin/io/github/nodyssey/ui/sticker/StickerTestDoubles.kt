@@ -100,9 +100,9 @@ private object NoImageHost : ImageHostRepository {
         onProgress: (Float) -> Unit,
     ): HostedImage = error("not used")
 
-    override suspend fun images(): List<HostedImage> = emptyList()
+    override suspend fun images(expected: ImageHostConfig?): List<HostedImage> = emptyList()
 
-    override suspend fun delete(image: HostedImage) = Unit
+    override suspend fun delete(expected: ImageHostConfig, image: HostedImage) = Unit
 }
 
 private object NoPreparer : ImagePreparer {

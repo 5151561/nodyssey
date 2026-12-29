@@ -4,7 +4,6 @@ import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import io.github.nodyssey.core.NodeSeekSite
-import io.github.nodyssey.data.offline.RoomOfflineLibrary
 import io.github.nodyssey.nativeShellViewController
 import io.github.nodyssey.ui.settings.IosActiveSite
 import io.github.plaza.core.net.resolveWebKitUserAgent
@@ -144,6 +143,7 @@ object NodysseyApp {
         controllerBuild = null
         // On screen now: schedule the daily sweep and resume any queue a past run left behind — the
         // iOS counterpart of what the Android `NodysseyApp` does in `onCreate`.
+        graph.migrateOfflineImages()
         offlineScheduler.onLaunch()
         return controller
     }
@@ -152,7 +152,7 @@ object NodysseyApp {
         nodysseyImageLoader(
             context = context,
             offlineFiles = container.offlineFileStore,
-            ensureOfflineMigrated = { (container.offlineLibrary as? RoomOfflineLibrary)?.ensureLegacyMigrated() },
+            ensureOfflineMigrated = { container.offlineLibrary.ensureLegacyMigrated() },
             session = { container.urlSession },
         )
 }

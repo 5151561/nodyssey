@@ -42,8 +42,6 @@ import io.github.nodyssey.data.NetworkUserSpaceRepository
 import io.github.nodyssey.data.NetworkVoteRepository
 import io.github.nodyssey.data.NotificationRepository
 import io.github.nodyssey.data.OfflineFirstPostRepository
-import io.github.nodyssey.data.OfflineLibrary
-import io.github.nodyssey.data.OfflineThreadReader
 import io.github.nodyssey.data.PostCollectionWriter
 import io.github.nodyssey.data.PostReactionWriter
 import io.github.nodyssey.data.PostRepository
@@ -85,11 +83,13 @@ import io.github.nodyssey.data.imagehost.DataStoreImageHostSettings
 import io.github.nodyssey.data.imagehost.DefaultImageHostRepository
 import io.github.nodyssey.data.imagehost.ImageHostRepository
 import io.github.nodyssey.data.local.createNodeSeekDatabase
+import io.github.nodyssey.data.local.databaseFileName
 import io.github.nodyssey.data.offline.AndroidOfflineFileStore
 import io.github.nodyssey.data.offline.OfflineSettingsStore
 import io.github.nodyssey.data.offline.OkHttpOfflineImageSource
 import io.github.nodyssey.data.offline.RoomOfflineLibrary
 import io.github.nodyssey.data.offline.WorkManagerOfflineScheduler
+import io.github.nodyssey.data.offline.migrateInactiveOfflineImages
 import io.github.nodyssey.data.proxy.DataStoreProxySettings
 import io.github.nodyssey.data.proxy.NetworkProxyConnectionTester
 import io.github.nodyssey.data.proxy.ProxyClientKind
@@ -470,6 +470,19 @@ class DefaultAppContainer(
     override suspend fun warmUp() {
         runCatchingExceptCancellation { database.cacheSessionDao().find() }
         runCatchingExceptCancellation { okHttpClient }
+        runCatchingExceptCancellation {
+            if (offlineFileStore.needsLegacyMigration) offlineLibrary.ensureLegacyMigrated()
+        }
+        val active = ActiveSite.current
+        migrateInactiveOfflineImages(
+            active = active,
+            filesFor = { AndroidOfflineFileStore.of(appContext.filesDir, it) },
+            databaseFiles = {
+                val directory = requireNotNull(appContext.getDatabasePath(databaseFileName(active)).parentFile)
+                requireNotNull(directory.list()).asList()
+            },
+            openDatabase = { createNodeSeekDatabase(appContext, it) },
+        )
     }
 
     private val postReads = PostReadDiagnostics()
@@ -495,7 +508,7 @@ class DefaultAppContainer(
             settingsRepository.settings.map { it.readHistoryLimit }.distinctUntilChanged(),
             // The downloaded copy, for the reads the network cannot serve. Handed over as the read
             // interface only: the repository must not be able to start a download.
-            offlineLibrary as? OfflineThreadReader,
+            offlineLibrary,
             collectedPostMetaStore,
             dispatchers = dispatchers,
             reads = sessionRepository.reads,
@@ -580,7 +593,7 @@ class DefaultAppContainer(
         AndroidOfflineFileStore.of(appContext.filesDir, ActiveSite.current)
     }
 
-    override val offlineLibrary: OfflineLibrary by lazy {
+    override val offlineLibrary: RoomOfflineLibrary by lazy {
         RoomOfflineLibrary(
             dao = database.offlineDao(),
             remote = remotePosts,

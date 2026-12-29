@@ -61,12 +61,8 @@ class SessionRepository(
         cookies.dropUnreplayable()
         val snapshot = read()
         val current = _state.value
-        // Anything the app can observe, not the fingerprint alone. Keying this on the fingerprint
-        // was a narrower test than the value it guards: a store that starts saying signed in without
-        // otherwise changing — which is what reading a second origin now makes possible, see
-        // [SessionCookies.snapshot] — published nothing, and every screen keyed on `generation` went
-        // on drawing a signed-out app over a signed-in jar. The returned value was stale for the
-        // same reason, which is worse: this function is also how the caller *asks*.
+        // Clearance changes refresh content independently of account ownership.
+        // Compare the published flags too, even if two cookie sets hash to the same value.
         if (snapshot.fingerprint == current.fingerprint &&
             snapshot.isSignedIn == current.isSignedIn &&
             snapshot.hasClearance == current.hasClearance &&
@@ -130,6 +126,7 @@ class SessionRepository(
             isSignedIn = snapshot.isSignedIn,
             hasClearance = snapshot.hasClearance,
             fingerprint = snapshot.fingerprint,
+            legacyFingerprint = snapshot.legacyFingerprint,
             clearanceFingerprints = snapshot.clearanceFingerprints,
         )
     }
@@ -157,6 +154,7 @@ data class SessionState(
     internal val clearanceFingerprints: Set<Int> = emptySet(),
     /** Last published issuance, so a returning screen can distinguish Back from success. */
     val clearanceGeneration: Int = 0,
+    internal val legacyFingerprint: Int? = null,
 ) {
     fun hasNewClearanceSince(previous: SessionState): Boolean =
         hasClearance && clearanceFingerprints.any { it !in previous.clearanceFingerprints }

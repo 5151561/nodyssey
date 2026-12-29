@@ -32,8 +32,6 @@ import io.github.nodyssey.data.NetworkUserSpaceRepository
 import io.github.nodyssey.data.NetworkVoteRepository
 import io.github.nodyssey.data.NotificationRepository
 import io.github.nodyssey.data.OfflineFirstPostRepository
-import io.github.nodyssey.data.OfflineLibrary
-import io.github.nodyssey.data.OfflineThreadReader
 import io.github.nodyssey.data.PostCollectionWriter
 import io.github.nodyssey.data.PostReactionWriter
 import io.github.nodyssey.data.PostRepository
@@ -77,6 +75,7 @@ import io.github.nodyssey.data.offline.OfflineSettingsStore
 import io.github.nodyssey.data.offline.OfflineWorkScheduler
 import io.github.nodyssey.data.offline.RoomOfflineLibrary
 import io.github.nodyssey.data.offline.UrlSessionOfflineImageSource
+import io.github.nodyssey.data.offline.migrateInactiveOfflineImages
 import io.github.nodyssey.data.proxy.DataStoreProxySettings
 import io.github.nodyssey.data.proxy.ProxyClientKind
 import io.github.nodyssey.data.proxy.ProxyConnectionTester
@@ -124,6 +123,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import okio.FileSystem
 import platform.Foundation.NSHTTPCookieStorage
 import platform.Foundation.NSURLSession
 
@@ -376,7 +377,7 @@ class IosAppContainer(
             settingsRepository.showBlockedContent,
             PostCollectionWriter(jsonClient),
             settingsRepository.settings.map { it.readHistoryLimit }.distinctUntilChanged(),
-            offlineLibrary as? OfflineThreadReader,
+            offlineLibrary,
             collectedPostMetaStore,
             dispatchers = dispatchers,
             reads = sessionRepository.reads,
@@ -449,11 +450,25 @@ class IosAppContainer(
         NetworkUserSpaceRepository(jsonClient, dispatchers)
     }
 
+    internal fun migrateOfflineImages() {
+        appScope.launch(dispatchers.io) {
+            runCatchingExceptCancellation {
+                if (offlineFileStore.needsLegacyMigration) offlineLibrary.ensureLegacyMigrated()
+            }
+            migrateInactiveOfflineImages(
+                active = ActiveSite.current,
+                filesFor = { IosOfflineFileStore.of(applicationSupportDirectory(), it) },
+                databaseFiles = { FileSystem.SYSTEM.list(requireNotNull(offlineFileStore.root.parent)).map { it.name } },
+                openDatabase = { createNodeSeekDatabase(it) },
+            )
+        }
+    }
+
     internal val offlineFileStore: IosOfflineFileStore by lazy {
         IosOfflineFileStore.of(applicationSupportDirectory(), ActiveSite.current)
     }
 
-    override val offlineLibrary: OfflineLibrary by lazy {
+    override val offlineLibrary: RoomOfflineLibrary by lazy {
         RoomOfflineLibrary(
             dao = database.offlineDao(),
             remote = remotePosts,

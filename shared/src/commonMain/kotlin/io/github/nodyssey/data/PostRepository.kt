@@ -200,16 +200,17 @@ interface PostRepository {
     /**
      * Reconciles persisted cache provenance with the cookie jar before cached rows are exposed.
      *
-     * @return true when authenticated rows were cleared because the current process is signed out.
+     * @return true when authenticated rows were cleared because ownership could not be confirmed.
      */
     suspend fun reconcileSession(
         isSignedIn: Boolean,
         fingerprint: Int,
+        legacyFingerprint: Int? = null,
     ): Boolean
 
     /** All open destinations observe the same generation. Expire the previous snapshot once. */
     suspend fun prepareSession(state: SessionState, initial: Boolean) {
-        val cleared = reconcileSession(state.isSignedIn, state.fingerprint)
+        val cleared = reconcileSession(state.isSignedIn, state.fingerprint, state.legacyFingerprint)
         if (!initial && !cleared) invalidateCaches()
     }
 
@@ -539,12 +540,16 @@ class OfflineFirstPostRepository(
     override suspend fun reconcileSession(
         isSignedIn: Boolean,
         fingerprint: Int,
+        legacyFingerprint: Int?,
     ): Boolean =
         database.writeTransaction {
             val previous = database.cacheSessionDao().find()
-            val mustClear =
-                previous?.authenticated == true &&
-                    (!isSignedIn || previous.fingerprint != fingerprint)
+            val sameOwner = when (previous?.fingerprintVersion) {
+                0 -> previous.fingerprint == fingerprint || previous.fingerprint == legacyFingerprint
+                CacheSessionEntity.CURRENT_VERSION -> previous.fingerprint == fingerprint
+                else -> false
+            }
+            val mustClear = previous?.authenticated == true && (!isSignedIn || !sameOwner)
             if (mustClear) clearPostData()
             database.cacheSessionDao().upsert(
                 CacheSessionEntity(

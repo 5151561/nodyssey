@@ -11,6 +11,7 @@
     <!-- WebView stores cookies under getDataDir(), which is the backup "root" domain. -->
     <exclude domain="root" path="app_webview" />
     <exclude domain="root" path="webview" />
-    <!-- Legacy single-host NodeImage DataStore held the API key in plaintext. -->
+    <!-- Both stores can contain plaintext credentials while encryption is pending. -->
     <exclude domain="file" path="datastore/nodeimage.preferences_pb" />
+    <exclude domain="file" path="datastore/imagehost.preferences_pb" />
 </full-backup-content>

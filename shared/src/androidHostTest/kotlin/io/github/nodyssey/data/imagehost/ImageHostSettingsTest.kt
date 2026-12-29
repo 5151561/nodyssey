@@ -359,6 +359,14 @@ class ImageHostSettingsTest {
         assertEquals(NODE_IMAGE_KEY, migratedSettings.config(ImageHostProvider.NODE_IMAGE).first().token)
         assertTrue("legacy store stays while token is unencrypted", legacyExists)
 
+        try {
+            migratedSettings.save(ImageHostConfig(ImageHostProvider.NODE_IMAGE, token = "replacement"))
+            fail("a failed encryption must abort the entire edit")
+        } catch (_: ImageHostEncryptionException) {
+            assertEquals(NODE_IMAGE_KEY, migratedSettings.config(ImageHostProvider.NODE_IMAGE).first().token)
+            assertTrue(legacyExists)
+        }
+
         // Switching to another host while NodeImage still has an unencrypted token keeps legacy intact.
         migratedSettings.select(ImageHostProvider.LSKY_PRO)
         assertTrue("switching host must not delete legacy while NodeImage token is still plaintext", legacyExists)
@@ -455,11 +463,42 @@ class ImageHostSettingsTest {
         assertEquals("https://img.example.com", recovered.siteUrl)
     }
 
+    @Test
+    fun `failure encrypting the last custom field rolls back the URL and earlier credentials`() = runTest {
+        val original = ImageHostConfig(
+            ImageHostProvider.CUSTOM,
+            siteUrl = "https://original.example",
+            custom = CustomHostFields(headerValue = "old-header", formFields = "token=old"),
+        )
+        settings.save(original)
+        val before = store.dataStore.data.first()
+        val cipher = object : SecretCipher by ReversingCipher {
+            override fun encrypt(plaintext: String): String? =
+                if (plaintext == "token=new") null else ReversingCipher.encrypt(plaintext)
+        }
+        try {
+            DataStoreImageHostSettings(store.dataStore, cipher).save(
+                original.copy(
+                    siteUrl = "https://changed.example",
+                    custom = CustomHostFields(headerValue = "new-header", formFields = "token=new"),
+                ),
+            )
+            fail("expected the custom configuration edit to abort")
+        } catch (_: ImageHostEncryptionException) {
+            assertEquals(before, store.dataStore.data.first())
+        }
+    }
+
     /** Encryption failing is not a reason to fall back to plaintext. */
     @Test
     fun `a device that cannot encrypt stores no token at all`() = runTest {
-        DataStoreImageHostSettings(store.dataStore, UnencryptableCipher)
-            .save(ImageHostConfig(ImageHostProvider.IMGBB, token = "neverstored"))
+        try {
+            DataStoreImageHostSettings(store.dataStore, UnencryptableCipher)
+                .save(ImageHostConfig(ImageHostProvider.IMGBB, token = "neverstored"))
+            fail("expected encryption failure")
+        } catch (_: ImageHostEncryptionException) {
+            assertFalse(store.dataStore.data.first().contains(ImageHostKeys.token(ImageHostProvider.IMGBB)))
+        }
 
         assertEquals("", DataStoreImageHostSettings(store.dataStore, PlainCipher).config(ImageHostProvider.IMGBB).first().token)
     }

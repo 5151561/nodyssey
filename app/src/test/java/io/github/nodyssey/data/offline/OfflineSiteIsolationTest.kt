@@ -20,6 +20,8 @@ import io.github.nodyssey.data.local.NodeSeekDatabase
 import io.github.nodyssey.data.local.OfflineImageEntity
 import io.github.nodyssey.data.local.OfflineStatus
 import io.github.nodyssey.data.local.OfflineThreadEntity
+import io.github.nodyssey.data.local.createNodeSeekDatabase
+import io.github.nodyssey.data.local.databaseFileName
 import io.github.nodyssey.data.testPreferenceStore
 import io.github.plaza.core.AppDispatchers
 import io.github.plaza.core.richtext.RichNode
@@ -70,7 +72,7 @@ class OfflineSiteIsolationTest {
         val nodeSeek = AndroidOfflineFileStore.of(filesDir, Site.NODESEEK)
         val deepFlood = AndroidOfflineFileStore.of(filesDir, Site.DEEPFLOOD)
 
-        assertEquals(File(filesDir, "offline"), nodeSeek.root)
+        assertEquals(File(filesDir, "offline-nodeseek"), nodeSeek.root)
         assertEquals(File(filesDir, "offline-deepflood"), deepFlood.root)
 
         ActiveSite.install(Site.NODESEEK)
@@ -163,7 +165,7 @@ class OfflineSiteIsolationTest {
             val nodeSeekBytes = "ns-image".encodeToByteArray()
 
             // Simulate pre-isolation state: all images sit in legacy `filesDir/offline/images`.
-            val legacyStore = AndroidOfflineFileStore.of(filesDir, Site.NODESEEK)
+            val legacyStore = AndroidOfflineFileStore(File(filesDir, "offline"))
             val sharedName = legacyStore.nameOf(sharedUrl)
             val deepFloodName = legacyStore.nameOf(deepFloodOnlyUrl)
             val nodeSeekName = legacyStore.nameOf(nodeSeekOnlyUrl)
@@ -220,12 +222,116 @@ class OfflineSiteIsolationTest {
         }
 
     @Test
+    fun `single site upgrade reclaims legacy images only after confirming the other database is absent`() = runTest {
+        val legacy = AndroidOfflineFileStore(File(filesDir, "offline"))
+        val url = "https://img.example/only.png"
+        val name = legacy.nameOf(url)
+        val bytes = "only".encodeToByteArray()
+        legacy.write(name, bytes)
+        val node = AndroidOfflineFileStore.of(filesDir, Site.NODESEEK)
+        node.migrateFromLegacy(listOf(name))
+        var opened = false
+        suspend fun checkInactive(listFiles: () -> Collection<String>) {
+            migrateInactiveOfflineImages(
+                active = Site.NODESEEK,
+                filesFor = { AndroidOfflineFileStore.of(filesDir, it) },
+                databaseFiles = listFiles,
+                openDatabase = {
+                    opened = true
+                    deepFloodDb
+                },
+            )
+        }
+        checkInactive { error("directory unavailable") }
+        assertTrue(File(filesDir, "offline/images/$name").isFile)
+        checkInactive { listOf("nodeseek.db") }
+        assertFalse(opened)
+        assertFalse(File(filesDir, "offline/images").exists())
+        assertArrayEquals(bytes, requireNotNull(node.fileOf(url)).readBytes())
+    }
+
+    @Test
+    fun `background migration reads the inactive site database without changing the active site`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        ActiveSite.install(Site.NODESEEK)
+        val legacy = AndroidOfflineFileStore(File(filesDir, "offline"))
+        val url = "https://img.example/deep.png"
+        val name = legacy.nameOf(url)
+        val bytes = "deep".encodeToByteArray()
+        legacy.write(name, bytes)
+        val db = createNodeSeekDatabase(context, Site.DEEPFLOOD)
+        try {
+            seedStoredThreadWithImages(db, 7L, listOf(OfflineImageEntity(7L, url, name, bytes.size.toLong())))
+        } finally {
+            db.close()
+        }
+        assertTrue(context.getDatabasePath(databaseFileName(Site.DEEPFLOOD)).isFile)
+        AndroidOfflineFileStore.of(filesDir, Site.NODESEEK).migrateFromLegacy(emptyList())
+        migrateInactiveOfflineImages(
+            active = ActiveSite.current,
+            filesFor = { AndroidOfflineFileStore.of(filesDir, it) },
+            databaseFiles = { context.databaseList().asList() },
+            openDatabase = { createNodeSeekDatabase(context, it) },
+        )
+        val deep = AndroidOfflineFileStore.of(filesDir, Site.DEEPFLOOD)
+        assertArrayEquals(bytes, requireNotNull(deep.fileOf(url)).readBytes())
+        assertFalse(File(filesDir, "offline/images").exists())
+        assertEquals(Site.NODESEEK, ActiveSite.current)
+    }
+
+    @Test
+    fun `clearing nodeseek before deepflood opens preserves shared images until both migrations finish`() = runTest {
+        val legacy = AndroidOfflineFileStore(File(filesDir, "offline"))
+        val url = "https://img.example/shared.png"
+        val name = legacy.nameOf(url)
+        val bytes = "shared".encodeToByteArray()
+        legacy.write(name, bytes)
+        for (db in listOf(nodeSeekDb, deepFloodDb)) {
+            seedStoredThreadWithImages(db, 7L, listOf(OfflineImageEntity(7L, url, name, bytes.size.toLong())))
+        }
+        val node = AndroidOfflineFileStore.of(filesDir, Site.NODESEEK)
+        val first = library(nodeSeekDb, FakePostRemoteDataSource(), node, testPreferenceStore(backgroundScope))
+        first.ensureLegacyMigrated()
+        assertArrayEquals(bytes, requireNotNull(node.fileOf(url)).readBytes())
+        first.clearAll()
+        assertNull(node.fileOf(url))
+        assertTrue(File(filesDir, "offline/images/$name").isFile)
+
+        val deep = AndroidOfflineFileStore.of(filesDir, Site.DEEPFLOOD)
+        library(deepFloodDb, FakePostRemoteDataSource(), deep, testPreferenceStore(backgroundScope)).ensureLegacyMigrated()
+        assertArrayEquals(bytes, requireNotNull(deep.fileOf(url)).readBytes())
+        assertFalse(File(filesDir, "offline/images").exists())
+    }
+
+    @Test
+    fun `failed image copy retries after restart before the shared directory is reclaimed`() {
+        val legacy = AndroidOfflineFileStore(File(filesDir, "offline"))
+        val url = "https://img.example/retry.png"
+        val name = legacy.nameOf(url)
+        val bytes = "retry".encodeToByteArray()
+        legacy.write(name, bytes)
+        AndroidOfflineFileStore.of(filesDir, Site.DEEPFLOOD).migrateFromLegacy(emptyList())
+        val node = AndroidOfflineFileStore.of(filesDir, Site.NODESEEK)
+        val blocked = File(node.root, "images/$name")
+        assertTrue(blocked.mkdirs())
+        node.migrateFromLegacy(listOf(name))
+        assertTrue(node.needsLegacyMigration)
+        assertTrue(File(filesDir, "offline/images/$name").isFile)
+
+        assertTrue(blocked.delete())
+        val restarted = AndroidOfflineFileStore(node.root, legacy.root)
+        restarted.migrateFromLegacy(listOf(name))
+        assertArrayEquals(bytes, requireNotNull(restarted.fileOf(url)).readBytes())
+        assertFalse(File(filesDir, "offline/images").exists())
+    }
+
+    @Test
     fun `offline image interceptor migrates legacy deepflood image on first read`() =
         runTest {
             val url = "https://img.example/df-cached.png"
             val bytes = "cached-df-bytes".encodeToByteArray()
 
-            val legacyStore = AndroidOfflineFileStore.of(filesDir, Site.NODESEEK)
+            val legacyStore = AndroidOfflineFileStore(File(filesDir, "offline"))
             val fileName = legacyStore.nameOf(url)
             legacyStore.write(fileName, bytes)
 

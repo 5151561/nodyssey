@@ -89,6 +89,7 @@ class IosOfflineFileStore(
             val legacy = legacyImages ?: return false
             if (fileSystem.exists(migrationMarker) || fileSystem.metadataOrNull(legacy)?.isDirectory != true) {
                 legacyMigrated = true
+                if (fileSystem.exists(migrationMarker)) reclaimLegacyImages()
                 return false
             }
             return true
@@ -116,9 +117,9 @@ class IosOfflineFileStore(
         for (name in fileNames) {
             if (name !in legacyEntries) continue
             val target = images / name
-            if (fileSystem.exists(target)) continue
+            if (fileSystem.metadataOrNull(target)?.isRegularFile == true) continue
             val source = legacy / name
-            if (fileSystem.metadataOrNull(source)?.isRegularFile != true) continue
+            if (fileSystem.metadataOrNull(source)?.isRegularFile != true) return
             val copied =
                 runCatching {
                     fileSystem.createDirectories(images)
@@ -145,12 +146,23 @@ class IosOfflineFileStore(
         }
     }
 
+    private fun reclaimLegacyImages() {
+        val legacy = legacyImages ?: return
+        val base = legacyRoot?.parent ?: return
+        runCatching {
+            if (Site.entries.all { fileSystem.exists(base / offlineDirectoryName(it) / LEGACY_MIGRATION_MARKER) }) {
+                fileSystem.deleteRecursively(legacy, mustExist = false)
+            }
+        }
+    }
+
     private fun markLegacyMigrated() {
         runCatching {
             fileSystem.createDirectories(root)
             fileSystem.write(migrationMarker) {}
-        }
+        }.onFailure { return }
         legacyMigrated = true
+        reclaimLegacyImages()
     }
 
     companion object {
@@ -159,9 +171,7 @@ class IosOfflineFileStore(
         /**
          * Opens the per-site directory downloads live in.
          *
-         * NodeSeek keeps `offline` (empty suffix) while other sites get
-         * `offline${site.storageSuffix}` with a read-only reference to `offline` for one-time
-         * migration.
+         * Both sites migrate from the old shared directory.
          */
         @OptIn(ExperimentalForeignApi::class)
         fun of(
@@ -170,8 +180,7 @@ class IosOfflineFileStore(
         ): IosOfflineFileStore {
             val base = requireNotNull(applicationSupport.path).toPath()
             val offlineRoot = base / offlineDirectoryName(site)
-            val legacyRoot =
-                if (site.storageSuffix.isNotEmpty()) base / offlineDirectoryName(Site.DEFAULT) else null
+            val legacyRoot = base / "offline"
             return IosOfflineFileStore(offlineRoot, legacyRoot = legacyRoot)
         }
     }

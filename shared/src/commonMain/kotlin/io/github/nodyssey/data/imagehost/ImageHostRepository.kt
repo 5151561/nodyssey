@@ -25,7 +25,8 @@ interface ImageHostRepository : ImageHostSettings {
     ): HostedImage
 
     /** @throws ImageHostException with [ImageHostError.Unsupported] on a host that publishes no list. */
-    suspend fun images(): List<HostedImage>
+    suspend fun images(expected: ImageHostConfig? = null): List<HostedImage>
 
-    suspend fun delete(image: HostedImage)
+    /** Reject a stale gallery even when only the server or account changed. */
+    suspend fun delete(expected: ImageHostConfig, image: HostedImage)
 }

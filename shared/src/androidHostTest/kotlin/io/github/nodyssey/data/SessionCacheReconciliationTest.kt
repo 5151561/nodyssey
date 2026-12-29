@@ -85,6 +85,44 @@ class SessionCacheReconciliationTest {
     }
 
     @Test
+    fun `upgrade recognizes the old clearance hash once and survives the next cold start`() = runTest {
+        setCookie("session=account-a")
+        setCookie("cf_clearance=abc")
+        val current = session.sync()
+        seedAuthenticatedUserState()
+        val oldHash = "cf_clearance=abc;session=account-a".hashCode()
+        database.cacheSessionDao().upsert(CacheSessionEntity(0, true, oldHash, 0))
+        repository.prepareSession(current, initial = true)
+        assertEquals(CacheSessionEntity(authenticated = true, fingerprint = current.fingerprint), database.cacheSessionDao().find())
+        setCookie("cf_clearance=xyz")
+        createRepository().prepareSession(session.sync(), initial = true)
+        assertNotNull(database.readMarkDao().find(42L))
+        assertEquals(ReadingPosition(page = 3, floor = "#25"), readingPositions.readingPosition(42L))
+    }
+
+    @Test
+    fun `upgrade also recognizes an unversioned fingerprint that already excludes clearance`() = runTest {
+        setCookie("session=account-a")
+        setCookie("cf_clearance=abc")
+        seedAuthenticatedUserState()
+        val hash = "session=account-a".hashCode()
+        database.cacheSessionDao().upsert(CacheSessionEntity(0, true, hash, 0))
+        repository.prepareSession(session.sync(), initial = true)
+        assertNotNull(database.readMarkDao().find(42L))
+        assertEquals(CacheSessionEntity(authenticated = true, fingerprint = hash), database.cacheSessionDao().find())
+    }
+
+    @Test
+    fun `versioned cache never accepts the clearance-inclusive fallback`() = runTest {
+        setCookie("session=account-a")
+        setCookie("cf_clearance=abc")
+        seedAuthenticatedUserState()
+        database.cacheSessionDao().upsert(CacheSessionEntity(0, true, "cf_clearance=abc;session=account-a".hashCode()))
+        repository.prepareSession(session.sync(), initial = true)
+        assertNull(database.readMarkDao().find(42L))
+    }
+
+    @Test
     fun `renewing cf_clearance for the same signed-in account preserves reading records and cached data while expiring freshness`() =
         runTest {
             setCookie("session=account-a")
@@ -197,6 +235,7 @@ class SessionCacheReconciliationTest {
                 CacheSessionEntity(
                     authenticated = true,
                     fingerprint = current.fingerprint xor 0x1234,
+                    fingerprintVersion = 0,
                 ),
             )
 

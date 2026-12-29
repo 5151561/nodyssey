@@ -190,11 +190,21 @@ class NodeImageClientTest {
     }
 
     @Test
+    fun `stale list and delete targets never reach the newly selected host`() = runTest {
+        val recorder = RecordingTransport(httpResponse("""{"success":true}"""))
+        val repository = repositoryFor(NODE_IMAGE, recorder)
+        val stale = ImageHostConfig(ImageHostProvider.LSKY_PRO)
+        assertImageHostFails { repository.images(stale) }
+        assertImageHostFails { repository.delete(stale, HostedImage(id = "abc", fileName = "abc.webp", url = "u")) }
+        assertNull(recorder.request)
+    }
+
+    @Test
     fun `delete goes to the v1 delete route by id`() = runTest {
         val recorder = RecordingTransport(httpResponse("""{"success":true}"""))
 
         repositoryFor(NODE_IMAGE, recorder)
-            .delete(HostedImage(id = "abc", fileName = "abc.webp", url = "u"))
+            .delete(NODE_IMAGE, HostedImage(id = "abc", fileName = "abc.webp", url = "u"))
 
         assertEquals("DELETE", recorder.request?.method)
         assertEquals("/api/v1/delete/abc", recorder.request?.path)
@@ -206,7 +216,7 @@ class NodeImageClientTest {
         val gone = httpResponse("""{"error":"图片不存在或已被删除","code":"IMAGE_NOT_FOUND"}""", code = 404)
 
         repositoryFor(NODE_IMAGE, RecordingTransport(gone))
-            .delete(HostedImage(id = "abc", fileName = "abc.webp", url = "u"))
+            .delete(NODE_IMAGE, HostedImage(id = "abc", fileName = "abc.webp", url = "u"))
     }
 
     @Test
@@ -215,7 +225,7 @@ class NodeImageClientTest {
 
         val error = assertImageHostFails {
             repositoryFor(NODE_IMAGE, RecordingTransport(fault))
-                .delete(HostedImage(id = "abc", fileName = "abc.webp", url = "u"))
+                .delete(NODE_IMAGE, HostedImage(id = "abc", fileName = "abc.webp", url = "u"))
         }
 
         assertEquals(ImageHostError.Http(500), error.error)

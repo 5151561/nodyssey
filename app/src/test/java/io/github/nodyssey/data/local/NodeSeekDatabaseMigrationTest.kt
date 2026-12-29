@@ -512,6 +512,22 @@ class NodeSeekDatabaseMigrationTest {
         migrated.close()
     }
 
+    @Test
+    fun `migration preserves the unversioned cache owner for cookie reconciliation`() {
+        helper.createDatabase(DATABASE_NAME, 20).apply {
+            execSQL("INSERT INTO cache_session(id, authenticated, fingerprint) VALUES(0, 1, -123)")
+            close()
+        }
+        val migrated = helper.runMigrationsAndValidate(DATABASE_NAME, 21, true, MIGRATION_20_21)
+        migrated.query("SELECT authenticated, fingerprint, fingerprintVersion FROM cache_session").use {
+            assertTrue(it.moveToFirst())
+            assertEquals(1, it.getInt(0))
+            assertEquals(-123, it.getInt(1))
+            assertEquals(0, it.getInt(2))
+        }
+        migrated.close()
+    }
+
     /**
      * The whole ladder at once, which is the only test that runs it the way a device does.
      *
@@ -550,7 +566,7 @@ class NodeSeekDatabaseMigrationTest {
             close()
         }
 
-        val migrated = helper.runMigrationsAndValidate(DATABASE_NAME, 20, true, *NODESEEK_MIGRATIONS)
+        val migrated = helper.runMigrationsAndValidate(DATABASE_NAME, 21, true, *NODESEEK_MIGRATIONS)
 
         migrated.query("SELECT title, isBlocked, isAwarded FROM posts WHERE postId = 42").use {
             it.moveToFirst()

@@ -40,7 +40,7 @@ import androidx.sqlite.execSQL
         StickerRepoEntity::class,
         StickerFolderEntity::class,
     ],
-    version = 20,
+    version = 21,
     exportSchema = true,
 )
 @TypeConverters(RichContentConverters::class)
@@ -477,6 +477,14 @@ val MIGRATION_19_20 =
         }
     }
 
+// Version zero covers both unversioned formats. Only the live cookie jar can disambiguate them.
+val MIGRATION_20_21 =
+    object : Migration(20, 21) {
+        override fun migrate(connection: SQLiteConnection) {
+            connection.execSQL("ALTER TABLE `cache_session` ADD COLUMN `fingerprintVersion` INTEGER NOT NULL DEFAULT 0")
+        }
+    }
+
 /**
  * Every migration this schema has, in order — the list `createNodeSeekDatabase` opens the file with.
  *
@@ -507,4 +515,5 @@ val NODESEEK_MIGRATIONS = arrayOf(
     MIGRATION_17_18,
     MIGRATION_18_19,
     MIGRATION_19_20,
+    MIGRATION_20_21,
 )

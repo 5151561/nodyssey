@@ -3,6 +3,7 @@ package io.github.nodyssey.data.local
 import androidx.room.Room
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import io.github.nodyssey.core.ActiveSite
+import io.github.nodyssey.core.Site
 import kotlinx.cinterop.ExperimentalForeignApi
 import platform.Foundation.NSApplicationSupportDirectory
 import platform.Foundation.NSFileManager
@@ -22,20 +23,25 @@ import platform.Foundation.NSUserDomainMask
  * on the same SQLite version as the schemas were generated against.
  */
 @OptIn(ExperimentalForeignApi::class)
-fun createNodeSeekDatabase(): NodeSeekDatabase =
+fun createNodeSeekDatabase(site: Site = ActiveSite.current): NodeSeekDatabase =
     Room
-        .databaseBuilder<NodeSeekDatabase>(name = nodeSeekDatabasePath())
+        .databaseBuilder<NodeSeekDatabase>(name = nodeSeekDatabasePath(site))
         .setDriver(BundledSQLiteDriver())
         .addMigrations(*NODESEEK_MIGRATIONS)
         // The same narrowing as the Android factory, and see the note there: only v1/v2 — the
         // versions with no migration — and downgrades fall back destructively; a missing future
         // migration crashes at open instead of silently emptying the store.
-        .fallbackToDestructiveMigrationFrom(dropAllTables = true, 1, 2)
-        .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = true)
+        .apply {
+            // A background scan must never reset another site's database.
+            if (site == ActiveSite.current) {
+                fallbackToDestructiveMigrationFrom(dropAllTables = true, 1, 2)
+                fallbackToDestructiveMigrationOnDowngrade(dropAllTables = true)
+            }
+        }
         .build()
 
 @OptIn(ExperimentalForeignApi::class)
-private fun nodeSeekDatabasePath(): String {
+private fun nodeSeekDatabasePath(site: Site): String {
     val directory: NSURL? =
         NSFileManager.defaultManager.URLForDirectory(
             directory = NSApplicationSupportDirectory,
@@ -45,5 +51,5 @@ private fun nodeSeekDatabasePath(): String {
             error = null,
         )
     return requireNotNull(directory?.path) { "no Application Support directory" } +
-        "/" + databaseFileName(ActiveSite.current)
+        "/" + databaseFileName(site)
 }

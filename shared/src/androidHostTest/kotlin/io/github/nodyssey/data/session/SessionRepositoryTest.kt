@@ -206,21 +206,24 @@ class SessionRepositoryTest {
         assertTrue(repository.sync().isSignedIn)
     }
 
-    /**
-     * The fingerprint is deliberately read at one origin only, so this session arrives without
-     * moving it — which is precisely the case the old `if (fingerprint != …)` published nothing for.
-     */
     @Test
-    fun `a session that does not move the fingerprint is still published`() {
-        val before = repository.state.value
-        cookies.setCookie("https://nodeseek.com", "session=abc123")
-
+    fun `switching accounts on the bare domain changes cache ownership without signing out`() {
+        cookies.setCookie("https://nodeseek.com", "session=first")
+        val before = repository.sync()
+        cookies.setCookie("https://nodeseek.com", "session=second")
         val after = repository.sync()
 
-        assertEquals(before.fingerprint, after.fingerprint)
-        assertTrue(after.isSignedIn)
+        assertTrue(before.isSignedIn && after.isSignedIn)
+        assertTrue(before.fingerprint != after.fingerprint)
         assertEquals(before.generation + 1, after.generation)
-        assertTrue("the published state is what screens read", repository.state.value.isSignedIn)
+    }
+
+    @Test
+    fun `a bare domain cookie cannot displace a signed in primary origin`() {
+        setCookie("session=primary")
+        val before = repository.sync()
+        cookies.setCookie("https://nodeseek.com", "session=secondary")
+        assertEquals(before, repository.sync())
     }
 
     @Test

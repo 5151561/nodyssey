@@ -22,35 +22,34 @@ class SessionCookies(
      * Values never leave this class: callers get presence flags and opaque fingerprints, which is enough to
      * notice a change and not enough to leak a session.
      *
-     * The two booleans match cookies by name; the fingerprint deliberately does not. Naming is the
-     * one thing here we are guessing at — [SiteConfig.sessionCookieNames] is what a site is
-     * *believed* to set, not something the app can prove — so the signal that *reloads content* is
-     * kept independent of the guess. Get the name wrong and a label is wrong; the feed still
-     * refreshes.
+     * Prefer the request origin. Only fall back to another trusted host when it alone
+     * carries a session. Read each host once so sign-in and ownership agree.
      */
     fun snapshot(): CookieSnapshot {
-        // The two booleans and clearance set look everywhere a session or clearance can land; the
-        // fingerprint stays on the one origin the app actually fetches from and tracks non-Cloudflare
-        // site cookies only. See [SiteConfig.sessionUrls] for the first half, and the note below for
-        // why mixing the second half's inputs — or `cf_clearance` — would be a mistake: the
-        // fingerprint identifies the signed-in account for cache ownership, while clearance renewal
-        // is tracked separately so passing a challenge refreshes content without wiping local state.
-        val pairs = config.sessionUrls.flatMap(::cookiePairs)
+        val origins = (listOf(config.baseUrl) + config.sessionUrls).distinct().map(::cookiePairs)
+        val signedInOrigin = origins.firstOrNull { cookies ->
+            cookies.any { (name, value) -> name in config.sessionCookieNames && value.isNotBlank() }
+        }
+        val pairs = origins.flatten()
         val clearances = pairs.filter { (name, value) -> name == CLEARANCE_COOKIE && value.isNotBlank() }
             .map { it.second.hashCode() }.toSet()
+        val origin = (signedInOrigin ?: origins.first())
+            .filterNot { (name, _) -> isOurs(name) || (name != CLEARANCE_COOKIE && isCloudflareCookie(name)) }
+            .sortedBy { it.first }
+        fun fingerprint(entries: List<Pair<String, String>>) =
+            entries.joinToString(";") { (name, value) -> "$name=$value" }.hashCode()
+
         return CookieSnapshot(
-            // A present-but-empty cookie is how a sign-out looks on the wire, so the value has to be
-            // checked. Exact name matching for the same reason `contains("session=")` was wrong: it
-            // also matched a cookie called `xsession`.
-            isSignedIn = pairs.any { (name, value) -> name in config.sessionCookieNames && value.isNotBlank() },
+            isSignedIn = signedInOrigin != null,
             hasClearance = clearances.isNotEmpty(),
             clearanceFingerprints = clearances,
-            fingerprint =
-            cookiePairs(config.baseUrl)
-                .filterNot { (name, _) -> isCloudflareCookie(name) || isOurs(name) }
-                .sortedBy { (name, _) -> name }
-                .joinToString(";") { (name, value) -> "$name=$value" }
-                .hashCode(),
+            fingerprint = fingerprint(origin.filterNot { it.first == CLEARANCE_COOKIE }),
+            // Only a primary-origin session can prove ownership of a clearance-inclusive hash.
+            legacyFingerprint = if (signedInOrigin === origins.first()) {
+                fingerprint(origin)
+            } else {
+                null
+            },
         )
     }
 
@@ -159,7 +158,8 @@ class SessionCookies(
 data class CookieSnapshot(
     val isSignedIn: Boolean,
     val hasClearance: Boolean,
-    /** Changes whenever a non-Cloudflare deciding cookie on the primary origin changes. */
+    /** Changes whenever a non-Cloudflare deciding cookie on the selected origin changes. */
     val fingerprint: Int,
     internal val clearanceFingerprints: Set<Int>,
+    internal val legacyFingerprint: Int? = null,
 )

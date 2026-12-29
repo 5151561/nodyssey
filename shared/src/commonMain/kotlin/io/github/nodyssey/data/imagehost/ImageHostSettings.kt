@@ -177,6 +177,8 @@ private fun Preferences.isSafeToClearLegacyNodeImage(): Boolean =
 
 private fun String.isPlaintextSecret() = isNotEmpty() && !SecretCipher.isEncrypted(this)
 
+class ImageHostEncryptionException : Exception()
+
 /** The stored side of 图床设置. Split from [ImageHostRepository] so the HTTP half can be faked alone. */
 interface ImageHostSettings {
     val selected: Flow<ImageHostProvider>
@@ -186,6 +188,7 @@ interface ImageHostSettings {
 
     suspend fun select(provider: ImageHostProvider)
 
+    /** @throws ImageHostEncryptionException if any credential cannot be encrypted. */
     suspend fun save(config: ImageHostConfig)
 
     /**
@@ -205,13 +208,7 @@ interface ImageHostSettings {
  * re-pasting a token: the one that was there before is still there when the user switches back.
  * That is the whole reason the configs are kept per provider rather than as a single current record.
  *
- * Nothing here leaves the device — except that a DataStore file is part of the cloud backup, which
- * `data_extraction_rules.xml` only holds the Room database and the WebView cookies out of. So on
- * Android the credentials go in encrypted — see [ImageHostSecretKeys] for which values those are and
- * [io.github.nodyssey.data.security.SecretCipher] for what encrypted means here — while iOS keeps the
- * whole file out of backup and the credentials in it as typed. These are the user's
- * own credentials on services this app does not run, and the only place they are ever sent is the
- * host they belong to.
+ * Both platforms exclude this file from backup. Android also encrypts credentials at rest.
  */
 class DataStoreImageHostSettings(
     private val dataStore: DataStore<Preferences>,
@@ -289,15 +286,9 @@ class DataStoreImageHostSettings(
         ),
     )
 
-    /**
-     * A credential on its way out.
-     *
-     * A device that cannot encrypt stores nothing rather than the credential in the clear: the user
-     * sees an empty field and has to paste the token again, which is recoverable. A leaked token is
-     * not — it uploads under their account until they think to rotate it.
-     */
+    // Throw inside edit so DataStore rolls back the entire configuration, including the URL.
     private fun MutablePreferences.putSecret(key: Preferences.Key<String>, value: String) {
-        this[key] = cipher.encrypt(value.trim()).orEmpty()
+        this[key] = cipher.encrypt(value.trim()) ?: throw ImageHostEncryptionException()
     }
 
     /**

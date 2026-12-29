@@ -143,7 +143,7 @@ feed 行 / 帖子楼主楼 / 读标记里各取所知合并写入，离线下载
 早年在网页端收藏、App 从没打开也没下载过的帖子，行里仍然只有标题——这条路补不了，只有下载能。
 
 **收藏的离线下载**是纯本地能力，站点不提供任何离线接口。整篇帖子（正文 + 全部回复 + 图片）落进
-`offline_threads` / `offline_comments` / `offline_images` 三张表和 `filesDir/offline/images`，
+`offline_threads` / `offline_comments` / `offline_images` 三张表和 `filesDir/offline-<site>/images`，
 队列本身也是表里的行，WorkManager 只负责“把队列排干”，所以进程被杀或 Wi-Fi 明天才来都不丢东西。
 刻意**不复用 `post_details`**：那是个窗口缓存，在线打开一篇已下载的帖子就会把窗口以外的页删掉，
 拿它冒充「已离线」会是一个下次刷新就毁约的说法。两边只在一处相接——请求失败且原因是“连不上站点”时，

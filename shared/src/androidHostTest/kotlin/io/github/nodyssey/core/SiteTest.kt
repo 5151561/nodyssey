@@ -35,7 +35,7 @@ class SiteTest {
     fun `nodeseek keeps unsuffixed storage names`() {
         assertEquals("", Site.NODESEEK.storageSuffix)
         assertEquals("nodeseek.db", databaseFileName(Site.NODESEEK))
-        assertEquals("offline", offlineDirectoryName(Site.NODESEEK))
+        assertEquals("offline-nodeseek", offlineDirectoryName(Site.NODESEEK))
     }
 
     /** And the second site is somewhere else entirely — see [databaseFileName] for why it must be. */

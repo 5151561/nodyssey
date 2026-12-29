@@ -446,9 +446,9 @@ private object FakeImageHost : ImageHostRepository {
         return HostedImage(upload.fileName, upload.fileName, "$scheme://h/${upload.fileName}")
     }
 
-    override suspend fun images(): List<HostedImage> = emptyList()
+    override suspend fun images(expected: ImageHostConfig?): List<HostedImage> = emptyList()
 
-    override suspend fun delete(image: HostedImage) = Unit
+    override suspend fun delete(expected: ImageHostConfig, image: HostedImage) = Unit
 }
 
 private object FakePreparer : ImagePreparer {

@@ -255,7 +255,7 @@ App 的总体真实状态以 [`implementation-status.md`](implementation-status.
    `post_details`。写 now 会让缓存把上周的页当成刚拉的，刷新就此不会发生。站点明确拒绝
    （未登录、等级不够、帖子没了）不走这条路——那是回答，不是连不上。
 
-4. **图片按 URL 的 SHA-256 命名，存 `filesDir/offline/images`。** 内容寻址的是 *URL* 而不是字节，
+4. **图片按 URL 的 SHA-256 命名，存 `filesDir/offline-<site>/images`。** 内容寻址的是 *URL* 而不是字节，
    因为 Coil 的拦截器要在每一次画图片时同步回答「这张有没有」，一次数据库往返不能待在那个位置。
    拦截器排在流量策略拦截器**前面**：已经在本机的图片没有流量可省，「仅 Wi-Fi 加载图片」不该让
    专门下下来在路上看的帖子开天窗。两篇帖子引同一张图共用一个文件，`offline_images` 各存一行，

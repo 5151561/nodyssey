@@ -83,7 +83,7 @@ class RoomOfflineLibrary(
      * Copies pre-existing offline images referenced by this site's database out of the legacy
      * shared `offline/images` directory into this site's isolated store, once.
      *
-     * Cheap on every call after migration (or on the default site): a single check of
+     * Cheap on every call after migration: a single check of
      * [OfflineFileStore.needsLegacyMigration] before touching a dispatcher, lock, or database.
      */
     suspend fun ensureLegacyMigrated() {

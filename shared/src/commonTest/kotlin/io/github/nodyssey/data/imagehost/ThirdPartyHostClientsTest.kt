@@ -94,7 +94,7 @@ class ThirdPartyHostClientsTest {
         assertEquals(117_146L, images.first().sizeBytes)
 
         val deletion = RecordingTransport(httpResponse("""{"status":true,"message":"删除成功"}"""))
-        repositoryFor(lsky, deletion).delete(images.first())
+        repositoryFor(lsky, deletion).delete(lsky, images.first())
 
         assertEquals("DELETE", deletion.request?.method)
         assertEquals("/api/v1/images/abc", deletion.request?.path)
@@ -192,10 +192,22 @@ class ThirdPartyHostClientsTest {
     }
 
     @Test
+    fun `reconfigured lsky host never receives an old gallery request or deletion`() = runTest {
+        val recorder = RecordingTransport(httpResponse("""{"status":true}"""))
+        val repository = repositoryFor(lsky, recorder)
+        for (old in listOf(lsky.copy(siteUrl = "https://old.example.com"), lsky.copy(token = "old"))) {
+            assertImageHostFails { repository.images(old) }
+            assertImageHostFails { repository.delete(old, HostedImage(id = "abc", fileName = "abc", url = "u")) }
+        }
+        assertEquals(null, recorder.request)
+    }
+
+    @Test
     fun `smms deletes by hash rather than by file name`() = runTest {
         val recorder = RecordingTransport(httpResponse("""{"success":true,"code":"success"}"""))
 
         repositoryFor(smms, recorder).delete(
+            smms,
             HostedImage(id = "abc.png", fileName = "abc.png", url = "u", deleteToken = "deletehash"),
         )
 

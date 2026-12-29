@@ -18,9 +18,9 @@ import java.util.concurrent.ConcurrentHashMap
  * interface's, and its one caller is in this module.
  */
 class AndroidOfflineFileStore(
-    /** `filesDir/offline` (or `filesDir/offline-<site>`), not `cacheDir` — the system may empty a cache directory at will. */
+    /** `filesDir/offline-<site>`, not `cacheDir` — the system may empty a cache directory at will. */
     val root: File,
-    /** Legacy shared `filesDir/offline` for non-default sites, read-only during one-time migration. */
+    /** Legacy shared `filesDir/offline`, read-only during one-time migration. */
     private val legacyRoot: File? = null,
 ) : OfflineFileStore {
     private val images = File(root, "images")
@@ -126,6 +126,7 @@ class AndroidOfflineFileStore(
             val legacy = legacyImages ?: return false
             if (migrationMarker.isFile || !legacy.isDirectory) {
                 legacyMigrated = true
+                if (legacy.isDirectory) reclaimLegacyImages()
                 return false
             }
             return true
@@ -159,7 +160,7 @@ class AndroidOfflineFileStore(
                     continue
                 }
                 val source = File(legacy, name)
-                if (!source.isFile) continue
+                if (!source.isFile) return
                 val copied =
                     runCatching {
                         images.mkdirs()
@@ -188,17 +189,18 @@ class AndroidOfflineFileStore(
                     input.copyTo(output)
                 }
             }
-            if (!temp.renameTo(target)) {
-                if (!target.isFile) {
-                    runCatching { source.copyTo(target, overwrite = true) }
-                        .onFailure { target.delete() }
-                        .getOrThrow()
-                }
-                temp.delete()
-            }
+            // Never stream directly to the final path. A partial file would look complete on retry.
+            check(temp.renameTo(target)) { "Could not commit migrated image" }
         } catch (t: Throwable) {
             temp.delete()
             throw t
+        }
+    }
+
+    private fun reclaimLegacyImages() {
+        val base = legacyRoot?.parentFile ?: return
+        if (Site.entries.all { File(File(base, offlineDirectoryName(it)), LEGACY_MIGRATION_MARKER).isFile }) {
+            legacyImages?.deleteRecursively()
         }
     }
 
@@ -206,8 +208,9 @@ class AndroidOfflineFileStore(
         runCatching {
             root.mkdirs()
             migrationMarker.createNewFile()
-        }
+        }.onFailure { return }
         legacyMigrated = true
+        reclaimLegacyImages()
     }
 
     companion object {
@@ -225,8 +228,7 @@ class AndroidOfflineFileStore(
             site: Site = ActiveSite.current,
         ): AndroidOfflineFileStore {
             val offlineRoot = File(filesDir, offlineDirectoryName(site))
-            val legacyRoot =
-                if (site.storageSuffix.isNotEmpty()) File(filesDir, offlineDirectoryName(Site.DEFAULT)) else null
+            val legacyRoot = File(filesDir, "offline")
             val key = runCatching { offlineRoot.canonicalPath }.getOrElse { offlineRoot.absolutePath }
             return instances.computeIfAbsent(key) { AndroidOfflineFileStore(offlineRoot, legacyRoot) }
         }

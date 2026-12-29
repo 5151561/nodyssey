@@ -42,14 +42,14 @@ class DefaultImageHostRepository(
         onProgress: (Float) -> Unit,
     ): HostedImage = onSelectedHost { client, config -> client.upload(config, upload, onProgress) }
 
-    override suspend fun images(): List<HostedImage> =
-        onSelectedHost { client, config ->
+    override suspend fun images(expected: ImageHostConfig?): List<HostedImage> =
+        onSelectedHost(expected) { client, config ->
             if (!config.provider.browsable) throw ImageHostException(ImageHostError.Unsupported)
             client.images(config)
         }
 
-    override suspend fun delete(image: HostedImage) {
-        onSelectedHost { client, config -> client.delete(config, image) }
+    override suspend fun delete(expected: ImageHostConfig, image: HostedImage) {
+        onSelectedHost(expected) { client, config -> client.delete(config, image) }
     }
 
     /**
@@ -64,9 +64,14 @@ class DefaultImageHostRepository(
      * *encoding* — a multipart body is built by copying an image's bytes about, and on Android
      * `HttpTransport` is OkHttp, whose `execute` blocks the caller's thread outright.
      */
-    private suspend fun <T> onSelectedHost(block: suspend (ImageHostClient, ImageHostConfig) -> T): T {
+    private suspend fun <T> onSelectedHost(
+        expected: ImageHostConfig? = null,
+        block: suspend (ImageHostClient, ImageHostConfig) -> T,
+    ): T {
         val config = current.first()
-        if (!config.isConfigured) throw ImageHostException(ImageHostError.NotConfigured)
+        if (!config.isConfigured || (expected != null && config != expected)) {
+            throw ImageHostException(ImageHostError.NotConfigured)
+        }
         val client = clients[config.provider]
             ?: throw ImageHostException(ImageHostError.NotConfigured)
         return withContext(dispatchers.io) { block(client, config) }

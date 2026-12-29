@@ -273,7 +273,7 @@ fun ImageHostScreen(
                     }
                 },
                 actions = {
-                    if (state.connected && state.provider.browsable) {
+                    if (!state.isLoading && !state.isSaving && state.connected && state.provider.browsable) {
                         IconButton(onClick = onRefresh) {
                             Icon(
                                 Icons.Default.Refresh,
@@ -295,6 +295,10 @@ fun ImageHostScreen(
             verticalArrangement = Arrangement.spacedBy(SettingsItemGap),
         ) {
             ProviderCard(selected = state.provider, onSelect = onSelectProvider)
+            if (state.isLoading) {
+                PlazaSpinner(Modifier.describedAsLoading(), size = 22.dp)
+                return@Column
+            }
 
             ConnectionCard(
                 state = state,
@@ -469,11 +473,11 @@ private fun ConnectionCard(
 
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             if (state.connected) {
-                MediumButton(onClick = onDisconnect, style = MediumButtonStyle.Tonal, modifier = Modifier.weight(1f)) {
+                MediumButton(onClick = onDisconnect, enabled = !state.isSaving, style = MediumButtonStyle.Tonal, modifier = Modifier.weight(1f)) {
                     Text(stringResource(Res.string.imagehost_clear_key))
                 }
             }
-            MediumButton(onClick = onSave, modifier = Modifier.weight(1f)) {
+            MediumButton(onClick = onSave, enabled = !state.isSaving, busy = state.isSaving, modifier = Modifier.weight(1f)) {
                 Text(stringResource(if (state.connected) Res.string.imagehost_key_replace else Res.string.imagehost_key_save))
             }
         }
@@ -665,7 +669,7 @@ private fun ImagesSection(
     onOpenSite: () -> Unit,
 ) {
     when {
-        state.isLoadingImages -> Row(
+        state.isSaving || state.isLoadingImages -> Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(Spacing.lg),

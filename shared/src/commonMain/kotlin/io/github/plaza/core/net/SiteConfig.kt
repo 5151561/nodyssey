@@ -40,8 +40,8 @@ data class SiteConfig(
      * `Domain` attribute is *host-only*, so a jar read at [baseUrl] alone cannot see it, and the app
      * concludes the user is signed out while the page in front of them says otherwise.
      *
-     * Reading, not writing: the app still asks for pages at [baseUrl]. This is only the list of
-     * places to look when answering "are we signed in".
+     * Requests still go to [baseUrl]. When it has no valid session, a trusted host in this list
+     * can establish both sign-in and cache ownership.
      */
     val sessionUrls: List<String> = listOf(baseUrl),
     val markers: PageMarkers,

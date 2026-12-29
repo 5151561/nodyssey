@@ -4,6 +4,7 @@ import io.github.nodyssey.data.imagehost.ConfigProblem
 import io.github.nodyssey.data.imagehost.CustomHostFields
 import io.github.nodyssey.data.imagehost.HostedImage
 import io.github.nodyssey.data.imagehost.ImageHostConfig
+import io.github.nodyssey.data.imagehost.ImageHostEncryptionException
 import io.github.nodyssey.data.imagehost.ImageHostError
 import io.github.nodyssey.data.imagehost.ImageHostException
 import io.github.nodyssey.data.imagehost.ImageHostProvider
@@ -272,6 +273,62 @@ class ImageHostViewModelTest {
     }
 
     @Test
+    fun `failed replacement preserves the connected credential and allows retry`() = runTest(dispatcher) {
+        repository.store(ImageHostConfig(ImageHostProvider.NODE_IMAGE, token = KEY))
+        val viewModel = ImageHostViewModel(repository)
+        advanceUntilIdle()
+        repository.keyStoreRefuses = true
+        val replacement = KEY.reversed()
+        viewModel.updateToken(replacement)
+        viewModel.save()
+        advanceUntilIdle()
+        val state = viewModel.uiState.value
+        assertTrue(state.connected)
+        assertEquals("0123……cdef", state.credentialMask)
+        assertEquals(replacement, state.tokenInput)
+        assertEquals(AccountMessage.Info(Res.string.imagehost_key_not_stored), state.message)
+        repository.keyStoreRefuses = false
+        viewModel.save()
+        advanceUntilIdle()
+        assertEquals(replacement, repository.saved.last().token)
+        assertEquals("", viewModel.uiState.value.tokenInput)
+    }
+
+    @Test
+    fun `a suspended save preserves new edits and prevents overlapping gallery mutations`() = runTest(dispatcher) {
+        repository.select(ImageHostProvider.LSKY_PRO)
+        repository.store(ImageHostConfig(ImageHostProvider.LSKY_PRO, "https://old.example.com", KEY))
+        repository.images = listOf(item("old"))
+        val viewModel = ImageHostViewModel(repository)
+        advanceUntilIdle()
+        val gate = CompletableDeferred<Unit>()
+        repository.saveGate = gate
+        viewModel.updateSiteUrl("https://new.example.com")
+        viewModel.updateToken(OTHER_KEY)
+        viewModel.save()
+        runCurrent()
+        viewModel.updateSiteUrl("https://next.example.com")
+        viewModel.updateToken(KEY)
+        viewModel.save()
+        viewModel.requestDelete(item("old"))
+        viewModel.confirmDelete()
+        viewModel.requestDisconnect()
+        viewModel.confirmDisconnect()
+        runCurrent()
+        assertTrue(repository.deleted.isEmpty())
+        assertTrue(viewModel.uiState.value.connected)
+        repository.failure = ImageHostException(ImageHostError.Network)
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(OTHER_KEY, repository.saved.single().token)
+        val state = viewModel.uiState.value
+        assertEquals(KEY, state.tokenInput)
+        assertEquals("https://next.example.com", state.siteUrlInput)
+        assertTrue(state.images.isEmpty())
+        assertFalse(state.isSaving)
+    }
+
+    @Test
     fun `a late save from a previous host does not overwrite the newly selected host or its token`() =
         runTest(dispatcher) {
             repository.store(
@@ -485,6 +542,32 @@ class ImageHostViewModelTest {
             assertEquals("", state.siteUrlInput)
         }
 
+    @Test
+    fun `actions during config loading cannot cancel the switch or mutate the old host`() = runTest(dispatcher) {
+        repository.store(ImageHostConfig(ImageHostProvider.NODE_IMAGE, token = KEY))
+        val viewModel = ImageHostViewModel(repository)
+        advanceUntilIdle()
+        val gate = CompletableDeferred<Unit>()
+        repository.configGates[ImageHostProvider.LSKY_PRO] = gate
+        viewModel.selectProvider(ImageHostProvider.LSKY_PRO)
+        runCurrent()
+        viewModel.updateToken(OTHER_KEY)
+        viewModel.save()
+        viewModel.requestDelete(item("abc"))
+        viewModel.confirmDelete()
+        viewModel.requestDisconnect()
+        viewModel.confirmDisconnect()
+        runCurrent()
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertTrue(repository.saved.isEmpty())
+        assertTrue(repository.deleted.isEmpty())
+        assertEquals(ImageHostProvider.LSKY_PRO, viewModel.uiState.value.provider)
+        viewModel.selectProvider(ImageHostProvider.NODE_IMAGE)
+        advanceUntilIdle()
+        assertEquals("0123……cdef", viewModel.uiState.value.credentialMask)
+    }
+
     private fun item(id: String) = HostedImage(
         id = id,
         fileName = "$id.webp",
@@ -538,16 +621,8 @@ private class FakeImageHostRepository : ImageHostRepository {
     override suspend fun save(config: ImageHostConfig) {
         saveGate?.await()
         saved += config
-        // A platform key store that refuses to encrypt keeps nothing rather than storing the
-        // credential in the clear, which is what `DataStoreImageHostSettings.putSecret` does with a
-        // null from the cipher. The screen has no other way of hearing about it.
-        store(
-            if (keyStoreRefuses) {
-                config.copy(token = "", custom = config.custom.copy(headerValue = "", formFields = ""))
-            } else {
-                config
-            },
-        )
+        if (keyStoreRefuses) throw ImageHostEncryptionException()
+        store(config)
     }
 
     /**
@@ -573,7 +648,7 @@ private class FakeImageHostRepository : ImageHostRepository {
         onProgress: (Float) -> Unit,
     ): HostedImage = throw UnsupportedOperationException("not used by this screen")
 
-    override suspend fun images(): List<HostedImage> {
+    override suspend fun images(expected: ImageHostConfig?): List<HostedImage> {
         imagesCalls++
         val provider = chosen.value
         val currentConfig = configs.value[provider] ?: ImageHostConfig(provider)
@@ -583,7 +658,7 @@ private class FakeImageHostRepository : ImageHostRepository {
         return imagesByProvider[provider] ?: images
     }
 
-    override suspend fun delete(image: HostedImage) {
+    override suspend fun delete(expected: ImageHostConfig, image: HostedImage) {
         deleteGate?.await()
         failure?.let { throw it }
         deleted += image.id

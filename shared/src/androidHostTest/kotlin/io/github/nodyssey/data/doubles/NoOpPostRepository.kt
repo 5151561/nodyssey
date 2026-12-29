@@ -43,7 +43,7 @@ internal open class NoOpPostRepository : PostRepository {
 
     override suspend fun clearCache(isSignedIn: Boolean, fingerprint: Int) = Unit
 
-    override suspend fun reconcileSession(isSignedIn: Boolean, fingerprint: Int): Boolean = false
+    override suspend fun reconcileSession(isSignedIn: Boolean, fingerprint: Int, legacyFingerprint: Int?): Boolean = false
 
     override fun thread(postId: Long): Flow<ThreadSnapshot?> = emptyFlow()
 
