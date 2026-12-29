@@ -37,7 +37,10 @@ class SessionRepository(
      * non-browser traffic at a challenge in progress — which is one way to turn a challenge that would
      * have passed into one that never does.
      */
-    fun peek(): SessionState = read().copy(generation = _state.value.generation)
+    fun peek(): SessionState {
+        val current = _state.value
+        return read().copy(generation = current.generation, clearanceGeneration = current.clearanceGeneration)
+    }
 
     /**
      * Tells the site which of its two themes this app is drawing, by writing the cookie its own front
@@ -66,7 +69,8 @@ class SessionRepository(
         // same reason, which is worse: this function is also how the caller *asks*.
         if (snapshot.fingerprint == current.fingerprint &&
             snapshot.isSignedIn == current.isSignedIn &&
-            snapshot.hasClearance == current.hasClearance
+            snapshot.hasClearance == current.hasClearance &&
+            snapshot.clearanceFingerprints == current.clearanceFingerprints
         ) {
             return current
         }
@@ -74,7 +78,14 @@ class SessionRepository(
         // and it usually came from an XHR, so no page load will flush it for us.
         cookies.flush()
         reads.onSessionChanged()
-        _state.value = snapshot.copy(generation = current.generation + 1)
+        _state.value = snapshot.copy(
+            generation = current.generation + 1,
+            clearanceGeneration = if (snapshot.hasNewClearanceSince(current)) {
+                current.generation + 1
+            } else {
+                current.clearanceGeneration
+            },
+        )
         return _state.value
     }
 
@@ -119,6 +130,7 @@ class SessionRepository(
             isSignedIn = snapshot.isSignedIn,
             hasClearance = snapshot.hasClearance,
             fingerprint = snapshot.fingerprint,
+            clearanceFingerprints = snapshot.clearanceFingerprints,
         )
     }
 
@@ -142,4 +154,10 @@ data class SessionState(
      * changes what the site will serve without changing who we are.
      */
     val generation: Int = 0,
-)
+    internal val clearanceFingerprints: Set<Int> = emptySet(),
+    /** Last published issuance, so a returning screen can distinguish Back from success. */
+    val clearanceGeneration: Int = 0,
+) {
+    fun hasNewClearanceSince(previous: SessionState): Boolean =
+        hasClearance && clearanceFingerprints.any { it !in previous.clearanceFingerprints }
+}

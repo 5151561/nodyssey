@@ -115,6 +115,7 @@ import io.github.nodyssey.ui.common.UserNoteTag
 import io.github.nodyssey.ui.common.collectPagesAtRest
 import io.github.nodyssey.ui.common.compactCount
 import io.github.nodyssey.ui.common.postCardTitleStyle
+import io.github.nodyssey.ui.common.rememberChallengeAction
 import io.github.nodyssey.ui.common.settleOn
 import io.github.nodyssey.ui.common.sharedThreadAuthor
 import io.github.nodyssey.ui.common.sharedThreadAvatar
@@ -142,6 +143,7 @@ import io.github.nodyssey.ui.resources.tab_profile
 import io.github.nodyssey.ui.settings.rememberSiteSwitch
 import io.github.nodyssey.ui.settings.siteSwitchRestartsApp
 import io.github.plaza.core.TimeFormat
+import io.github.plaza.core.net.SiteError
 import io.github.plaza.designsys.component.AppendSpinner
 import io.github.plaza.designsys.component.AvatarShape
 import io.github.plaza.designsys.component.LayerCardGap
@@ -463,6 +465,10 @@ fun PostListScreen(
             ?.takeIf { posts.itemCount > 0 }
             ?.error
             ?.toSiteError()
+            ?: (posts.loadState.append as? LoadState.Error)?.error?.toSiteError() as? SiteError.Cloudflare
+    if (staleRefreshError is SiteError.Cloudflare) {
+        rememberChallengeAction(staleRefreshError, onRecoverInBrowser, retry = null)
+    }
     val staleRefreshMessage = staleRefreshError?.shortMessage()
     val staleRefreshAction =
         staleRefreshError?.let { error ->
@@ -634,6 +640,7 @@ fun PostListScreen(
                 val board = boards.getOrNull(index) ?: return@HorizontalPager
                 BoardFeed(
                     board = board,
+                    selected = board.slug == state.categorySlug,
                     posts = postsFor(board.slug),
                     listState = feedStates.listState(board.slug, state.sort),
                     transitionPostId = transitionPostId,
@@ -711,6 +718,7 @@ fun PostListScreen(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun BoardFeed(
+    selected: Boolean,
     board: Board,
     posts: LazyPagingItems<FeedPost>,
     listState: LazyListState,
@@ -742,6 +750,8 @@ private fun BoardFeed(
             posts.itemCount == 0 && refreshState is LoadState.Error -> {
                 val error = refreshState.error.toSiteError()
                 SiteErrorState(
+                    reloadsOnSessionChange = true,
+                    autoVerify = selected,
                     error = error,
                     onRetry = posts::refresh,
                     // Both recoveries open a browser, but not the same page: a challenge is

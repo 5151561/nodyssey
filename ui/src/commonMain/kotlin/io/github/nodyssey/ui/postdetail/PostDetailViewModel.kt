@@ -98,6 +98,9 @@ class PostDetailViewModel(
     val uiState: StateFlow<PostDetailUiState> = _uiState.asStateFlow()
 
     private var loadJob: Job? = null
+
+    // A deep link, jump or append can be blocked on a different page from the first cached one.
+    private var challengedRead: (() -> Unit)? = null
     private var authorProfileJob: Job? = null
     private var fetchedAuthorUid: Long? = null
 
@@ -209,6 +212,7 @@ class PostDetailViewModel(
             .onEach { sessionState -> _uiState.update { it.copy(isSignedIn = sessionState.isSignedIn) } }
             .launchIn(viewModelScope)
 
+        var previousSession = session.value
         // Coming back from the WebView signed in, or with a challenge cleared, is the one case where a
         // thread that was "fresh" a second ago is worth re-fetching: a locked thread has content now.
         // `drop(1)` skips the cookies we started with — a cold start is not a session change.
@@ -217,7 +221,15 @@ class PostDetailViewModel(
             .drop(1)
             .onEach { sessionState ->
                 repository.prepareSession(sessionState, initial = false)
-                refresh()
+                val resume = challengedRead
+                if (resume == null) {
+                    refresh()
+                } else if (sessionState.hasClearance && sessionState.clearanceGeneration > previousSession.generation) {
+                    resume()
+                } else if (sessionState.isSignedIn != previousSession.isSignedIn) {
+                    refresh()
+                }
+                previousSession = sessionState
                 loadAuthorProfileIfNeeded(_uiState.value.body?.authorUid)
             }.launchIn(viewModelScope)
 
@@ -631,6 +643,7 @@ class PostDetailViewModel(
         tail: Boolean = false,
     ) {
         loadJob?.cancel()
+        challengedRead = null
         // A tail refresh announces itself through its own indicator, the way a pull-to-refresh does,
         // so neither the top progress bar nor the append spinner should claim the same load.
         _uiState.update {
@@ -661,13 +674,17 @@ class PostDetailViewModel(
                         )
                     }
                 }.onFailure { throwable ->
+                    val error = throwable.toSiteError()
+                    if (error is SiteError.Cloudflare) {
+                        challengedRead = { load(page, replacesWindow, scrollTo, tail) }
+                    }
                     _uiState.update {
                         it.copy(
                             isLoading = false,
                             isAppending = false,
                             isRefreshing = false,
                             isRefreshingTail = false,
-                            error = throwable.toSiteError(),
+                            error = error,
                         )
                     }
                 }

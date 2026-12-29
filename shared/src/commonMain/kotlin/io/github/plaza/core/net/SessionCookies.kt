@@ -19,7 +19,7 @@ class SessionCookies(
     /**
      * What the store says about our access, reduced to what the app needs.
      *
-     * Values never leave this class: callers get two booleans and a fingerprint, which is enough to
+     * Values never leave this class: callers get presence flags and opaque fingerprints, which is enough to
      * notice a change and not enough to leak a session.
      *
      * The two booleans match cookies by name; the fingerprint deliberately does not. Naming is the
@@ -35,12 +35,15 @@ class SessionCookies(
         // is what invalidates caches, and cookies from a host nothing is fetched from would churn it
         // for content that did not change.
         val pairs = config.sessionUrls.flatMap(::cookiePairs)
+        val clearances = pairs.filter { (name, value) -> name == CLEARANCE_COOKIE && value.isNotBlank() }
+            .map { it.second.hashCode() }.toSet()
         return CookieSnapshot(
             // A present-but-empty cookie is how a sign-out looks on the wire, so the value has to be
             // checked. Exact name matching for the same reason `contains("session=")` was wrong: it
             // also matched a cookie called `xsession`.
             isSignedIn = pairs.any { (name, value) -> name in config.sessionCookieNames && value.isNotBlank() },
-            hasClearance = pairs.any { (name, value) -> name == CLEARANCE_COOKIE && value.isNotBlank() },
+            hasClearance = clearances.isNotEmpty(),
+            clearanceFingerprints = clearances,
             fingerprint =
             cookiePairs(config.baseUrl)
                 .filterNot { (name, _) -> isCloudflareNoise(name) || isOurs(name) }
@@ -156,4 +159,5 @@ data class CookieSnapshot(
     val hasClearance: Boolean,
     /** Changes whenever a deciding cookie is issued, renewed or cleared. */
     val fingerprint: Int,
+    internal val clearanceFingerprints: Set<Int>,
 )

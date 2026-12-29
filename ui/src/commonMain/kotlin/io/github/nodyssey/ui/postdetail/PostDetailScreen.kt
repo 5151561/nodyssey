@@ -124,6 +124,7 @@ import io.github.nodyssey.ui.common.SiteErrorSnackbar
 import io.github.nodyssey.ui.common.SiteErrorState
 import io.github.nodyssey.ui.common.UserNoteTag
 import io.github.nodyssey.ui.common.describedAsLoading
+import io.github.nodyssey.ui.common.rememberChallengeAction
 import io.github.nodyssey.ui.common.rememberShareText
 import io.github.nodyssey.ui.common.sharedThreadAuthor
 import io.github.nodyssey.ui.common.sharedThreadAvatar
@@ -203,6 +204,7 @@ import io.github.nodyssey.ui.sticker.ImageActionsSheet
 import io.github.nodyssey.ui.sticker.LocalImageActions
 import io.github.nodyssey.ui.sticker.rememberImageActionsState
 import io.github.plaza.core.TimeFormat
+import io.github.plaza.core.net.SiteError
 import io.github.plaza.core.richtext.InlineNode
 import io.github.plaza.core.richtext.RichNode
 import io.github.plaza.designsys.component.AppendSpinner
@@ -764,6 +766,15 @@ fun PostDetailScreen(
                 )
             }
             val error = state.error
+            if (state.hasContent && error is SiteError.Cloudflare) {
+                val verify = rememberChallengeAction(error, onVerify, retry = null)
+                SiteErrorSnackbar(
+                    error = error,
+                    snackbarHostState = snackbarHostState,
+                    onShown = {},
+                    onVerify = { verify() },
+                )
+            }
             when {
                 /*
                  * Only where nothing told us anything about this thread — a notification, a deep
@@ -780,6 +791,7 @@ fun PostDetailScreen(
 
                 !state.hasContent && error != null ->
                     SiteErrorState(
+                        reloadsOnSessionChange = true,
                         error = error,
                         onRetry = onRetry,
                         // A locked thread is fixed by signing in, not by loading it again in a

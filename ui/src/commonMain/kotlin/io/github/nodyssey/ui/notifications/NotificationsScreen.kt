@@ -499,6 +499,7 @@ private fun BoxScope.NotificationGroup(
 
         error != null && isEmpty ->
             SiteErrorState(
+                reloadsOnSessionChange = true,
                 error = error,
                 onRetry = onRetry,
                 onOpenBrowser = { onVerify(error.webViewUrl(NodeSeekSite.BASE_URL)) },

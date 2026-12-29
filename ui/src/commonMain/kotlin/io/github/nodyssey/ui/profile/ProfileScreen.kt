@@ -297,6 +297,7 @@ fun ProfileScreen(
 
         if (state.error != null && !state.hasProfile) {
             SiteErrorState(
+                reloadsOnSessionChange = true,
                 error = state.error,
                 onRetry = onRetry,
                 onOpenBrowser = onOpenWebsite,

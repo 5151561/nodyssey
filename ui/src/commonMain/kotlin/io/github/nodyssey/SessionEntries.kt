@@ -1,10 +1,12 @@
 package io.github.nodyssey
 
+import androidx.compose.runtime.DisposableEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
 import io.github.nodyssey.core.ActiveSite
 import io.github.nodyssey.core.NodeSeekSite
+import io.github.nodyssey.ui.common.LocalChallengeRecovery
 import io.github.nodyssey.ui.login.SignInRoute
 import io.github.nodyssey.ui.login.SignInViewModel
 import io.github.nodyssey.ui.login.TelegramBindingViewModel
@@ -65,6 +67,10 @@ internal fun EntryProviderScope<NavKey>.sessionEntries(nav: StackEntryScope) = w
     }
 
     entry<WebKey> { key ->
+        if (key.goal == WebViewGoal.CHALLENGE) {
+            val recovery = LocalChallengeRecovery.current
+            DisposableEffect(recovery) { onDispose { recovery?.closed() } }
+        }
         // What 绑定 Telegram polls while the page is open; the request and its "a failure means
         // not yet" policy live behind the ViewModel rather than in this lambda, which used to be
         // the one place the navigation layer issued a network call of its own.

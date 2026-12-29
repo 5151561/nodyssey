@@ -128,6 +128,25 @@ class PostDetailViewModelTest {
         }
     }
 
+    @Test
+    fun `a blocked deep link resumes its own page only after clearance`() =
+        runTest(dispatcher) {
+            remote.detailError = SiteException(SiteError.Cloudflare("https://www.nodeseek.com/post-42-4"))
+            val vm = viewModel(initialPage = 4)
+            advanceUntilIdle()
+            assertTrue(vm.uiState.value.error is SiteError.Cloudflare)
+            val before = remote.detailRequests.size
+            session.value = SessionState(generation = 1)
+            advanceUntilIdle()
+            assertEquals(before, remote.detailRequests.size)
+
+            remote.detailError = null
+            session.value = SessionState(generation = 2, hasClearance = true, clearanceGeneration = 2)
+            advanceUntilIdle()
+            assertEquals(listOf(42L to 4), remote.detailRequests.drop(before))
+            assertNull(vm.uiState.value.error)
+        }
+
     /**
      * A thread that answered "登录后查看" a second ago has content now. The freshness window would
      * otherwise suppress the one request that matters.

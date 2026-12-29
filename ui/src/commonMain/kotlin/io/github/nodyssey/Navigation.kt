@@ -65,6 +65,8 @@ import io.github.nodyssey.data.NotificationTab
 import io.github.nodyssey.data.settings.UserSettings
 import io.github.nodyssey.di.AppContainer
 import io.github.nodyssey.ui.assets.PendingAttendance
+import io.github.nodyssey.ui.common.ChallengeRecovery
+import io.github.nodyssey.ui.common.LocalChallengeRecovery
 import io.github.nodyssey.ui.common.LocalOpenNetworkCheck
 import io.github.nodyssey.ui.common.LocalThreadTransition
 import io.github.nodyssey.ui.common.appName
@@ -399,6 +401,13 @@ fun MainNavigation(
     val readClipboard = rememberNewClipboardText()
     val windowFocused = LocalWindowInfo.current.isWindowFocused
     val currentBackStack by rememberUpdatedState(backStack)
+    val challengeRecovery = remember(container, siteTitle) {
+        ChallengeRecovery(container.sessionRepository.state, container.clock) { url ->
+            if (currentBackStack.lastOrNull() !is WebKey) {
+                currentBackStack.add(WebKey(url, siteTitle, WebViewGoal.CHALLENGE))
+            }
+        }
+    }
     val clipboardPrompt = stringResource(Res.string.clipboard_post_prompt)
     val clipboardOpen = stringResource(Res.string.clipboard_post_open)
     LaunchedEffect(windowFocused) {
@@ -587,6 +596,7 @@ fun MainNavigation(
                     )
                 }
                 CompositionLocalProvider(
+                    LocalChallengeRecovery provides challengeRecovery,
                     /*
                      * Keep a single stable `SharedTransitionLayout` root so toggling 共享元素转场
                      * never tears down `NavDisplay` or `SaveableStateHolder`. When off (or in two-pane

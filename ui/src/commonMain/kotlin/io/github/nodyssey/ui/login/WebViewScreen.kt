@@ -110,7 +110,7 @@ internal fun webViewPolicy(
             WebViewGoal.CHALLENGE -> {
                 {
                     val state = session.peek()
-                    state.hasClearance && state.fingerprint != baseline.fingerprint
+                    state.hasNewClearanceSince(baseline)
                 }
             }
 

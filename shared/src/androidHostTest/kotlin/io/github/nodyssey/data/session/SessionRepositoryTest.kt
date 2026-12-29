@@ -68,6 +68,44 @@ class SessionRepositoryTest {
         assertEquals(before.generation + 1, after.generation)
     }
 
+    @Test
+    fun `an unrelated cookie change cannot finish a challenge with stale clearance`() {
+        setCookie("cf_clearance=old")
+        val baseline = repository.sync()
+        setCookie("session=changed")
+        assertFalse(repository.peek().hasNewClearanceSince(baseline))
+        assertEquals(baseline.clearanceGeneration, repository.sync().clearanceGeneration)
+
+        setCookie("cf_clearance=new")
+        assertTrue(repository.peek().hasNewClearanceSince(baseline))
+        val published = repository.sync()
+        assertEquals(published.generation, published.clearanceGeneration)
+        assertFalse(repository.peek().hasNewClearanceSince(published))
+    }
+
+    @Test
+    fun `renewal on a second host publishes a clearance even with unchanged primary cookies`() {
+        cookies.setCookie("https://nodeseek.com", "cf_clearance=old")
+        val baseline = repository.sync()
+        cookies.setCookie("https://nodeseek.com", "cf_clearance=new")
+        val updated = repository.sync()
+        assertEquals(baseline.fingerprint, updated.fingerprint)
+        assertTrue(updated.hasNewClearanceSince(baseline))
+        assertEquals(baseline.generation + 1, updated.clearanceGeneration)
+    }
+
+    @Test
+    fun `removing one host cookie does not make another stale clearance new`() {
+        setCookie("cf_clearance=old")
+        cookies.setCookie("https://nodeseek.com", "cf_clearance=another")
+        val baseline = repository.sync()
+        setCookie("cf_clearance=")
+        val remaining = repository.sync()
+        assertTrue(remaining.hasClearance)
+        assertFalse(remaining.hasNewClearanceSince(baseline))
+        assertEquals(baseline.clearanceGeneration, remaining.clearanceGeneration)
+    }
+
     /** `contains("session=")` also matched this, and reported a signed-in user who was not one. */
     @Test
     fun `a cookie whose name merely ends in session is not a session`() {
