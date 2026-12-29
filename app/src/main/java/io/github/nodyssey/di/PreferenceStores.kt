@@ -3,13 +3,20 @@ package io.github.nodyssey.di
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.preferencesDataStore
+import androidx.datastore.preferences.preferencesDataStoreFile
 import io.github.nodyssey.core.ActiveSite
 import io.github.nodyssey.data.imagehost.ImageHostSecretEncryptionMigration
 import io.github.nodyssey.data.imagehost.LEGACY_NODE_IMAGE_KEY
+import io.github.nodyssey.data.imagehost.LegacyNodeImageCleanupMigration
 import io.github.nodyssey.data.imagehost.LegacyNodeImageKeyMigration
+import io.github.nodyssey.data.imagehost.withLegacyNodeImageCleanup
 import io.github.nodyssey.platform.KeystoreSecretCipher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
+import java.io.IOException
 
 /**
  * Every `DataStore` file the app owns, and the only place a `Context` is needed to open one.
@@ -68,16 +75,36 @@ internal val Context.offlineDataStore: DataStore<Preferences> by preferencesData
     name = "offline",
 )
 
-internal val Context.imageHostDataStore: DataStore<Preferences> by preferencesDataStore(
+private const val LEGACY_NODE_IMAGE_STORE_NAME = "nodeimage"
+
+internal val Context.imageHostDataStore: DataStore<Preferences>
+    get() {
+        val appContext = applicationContext
+        return appContext.rawImageHostDataStore.withLegacyNodeImageCleanup(
+            hasLegacyStore = { appContext.hasLegacyNodeImageStore() },
+            clearLegacyStore = { appContext.clearLegacyNodeImageStore() },
+        )
+    }
+
+private val Context.rawImageHostDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "imagehost",
     produceMigrations = { context ->
+        val appContext = context.applicationContext
         listOf(
-            LegacyNodeImageKeyMigration {
-                context.legacyNodeImageDataStore.data.first()[LEGACY_NODE_IMAGE_KEY]
-            },
+            LegacyNodeImageKeyMigration(
+                readLegacyKey = { appContext.readLegacyNodeImageKey() },
+                clearCorruptLegacy = { appContext.clearLegacyNodeImageStore() },
+            ),
             // After the one above, not before: the key it copies in arrives in plaintext, and this is
             // what turns it into ciphertext on the same first read.
             ImageHostSecretEncryptionMigration(KeystoreSecretCipher()),
+            // After encryption, not before: deletes the legacy plaintext file once the new store is
+            // initialized and holds no unencrypted NodeImage token, and cleans up leftovers from
+            // installs that migrated on an earlier version.
+            LegacyNodeImageCleanupMigration(
+                hasLegacyStore = { appContext.hasLegacyNodeImageStore() },
+                clearLegacyStore = { appContext.clearLegacyNodeImageStore() },
+            ),
         )
     },
 )
@@ -85,9 +112,30 @@ internal val Context.imageHostDataStore: DataStore<Preferences> by preferencesDa
 /**
  * Where the NodeImage key lived when nodeimage.com was the only host the app could talk to.
  *
- * Kept declared for exactly one reason: [LegacyNodeImageKeyMigration] reads it once. Deleting the
- * declaration would make every existing install look like a fresh one with no host connected.
+ * Kept declared only so [LegacyNodeImageKeyMigration] can read it once before
+ * [LegacyNodeImageCleanupMigration] deletes the file once the encrypted credential is persisted.
  */
 private val Context.legacyNodeImageDataStore: DataStore<Preferences> by preferencesDataStore(
-    name = "nodeimage",
+    name = LEGACY_NODE_IMAGE_STORE_NAME,
 )
+
+private suspend fun Context.hasLegacyNodeImageStore(): Boolean = withContext(Dispatchers.IO) {
+    preferencesDataStoreFile(LEGACY_NODE_IMAGE_STORE_NAME).exists()
+}
+
+private suspend fun Context.readLegacyNodeImageKey(): String? {
+    if (!hasLegacyNodeImageStore()) return null
+    return legacyNodeImageDataStore.data.first()[LEGACY_NODE_IMAGE_KEY]
+}
+
+private suspend fun Context.clearLegacyNodeImageStore() = withContext(Dispatchers.IO) {
+    val file = preferencesDataStoreFile(LEGACY_NODE_IMAGE_STORE_NAME)
+    if (!file.exists()) return@withContext
+    if (file.delete() || !file.exists()) return@withContext
+    // Deleting the file failed while it still exists on disk; fall back to removing the key entry.
+    try {
+        legacyNodeImageDataStore.edit { it.remove(LEGACY_NODE_IMAGE_KEY) }
+    } catch (_: IOException) {
+        // Corrupt or unreadable file that could not be unlinked; backup rules still exclude it.
+    }
+}

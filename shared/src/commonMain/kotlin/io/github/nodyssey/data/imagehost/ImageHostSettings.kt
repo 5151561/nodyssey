@@ -1,5 +1,6 @@
 package io.github.nodyssey.data.imagehost
 
+import androidx.datastore.core.CorruptionException
 import androidx.datastore.core.DataMigration
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.MutablePreferences
@@ -23,14 +24,27 @@ import okio.IOException
 class LegacyNodeImageKeyMigration(
     /** Reads the old store. A parameter so this can be exercised without a DataStore at all. */
     private val readLegacyKey: suspend () -> String?,
+    /** Removes the old store when its contents are corrupt and unrecoverable. */
+    private val clearCorruptLegacy: suspend () -> Unit = {},
 ) : DataMigration<Preferences> {
+    private var corruptLegacyDetected = false
+
     // The selected-provider key is the marker: it is written by the migration and by every save, so
     // its absence means this store has never been used, and its presence means the copy already ran.
     override suspend fun shouldMigrate(currentData: Preferences): Boolean =
         currentData[ImageHostKeys.SELECTED] == null
 
     override suspend fun migrate(currentData: Preferences): Preferences {
-        val legacyKey = runCatching { readLegacyKey() }.getOrNull()?.trim()?.ifBlank { null }
+        corruptLegacyDetected = false
+        // Only a genuinely corrupt legacy store is treated as absent: transient I/O failures and
+        // coroutine cancellation must propagate so `SELECTED` is not written prematurely and
+        // DataStore retries migration on the next read.
+        val legacyKey = try {
+            readLegacyKey()
+        } catch (_: CorruptionException) {
+            corruptLegacyDetected = true
+            null
+        }?.trim()?.ifBlank { null }
 
         return currentData.toMutablePreferences().apply {
             set(ImageHostKeys.SELECTED, ImageHostProvider.DEFAULT.id)
@@ -38,9 +52,15 @@ class LegacyNodeImageKeyMigration(
         }
     }
 
-    // The old file is left in place rather than deleted: it costs a few hundred bytes, and a
-    // downgrade to the previous version then still finds the key it expects.
-    override suspend fun cleanUp() = Unit
+    // Valid plaintext keys are removed by [LegacyNodeImageCleanupMigration] only after encryption
+    // succeeds and lands on disk; corrupt legacy files have no recoverable key and can be dropped
+    // once `SELECTED` is persisted.
+    override suspend fun cleanUp() {
+        if (corruptLegacyDetected) {
+            corruptLegacyDetected = false
+            clearCorruptLegacy()
+        }
+    }
 }
 
 /**
@@ -51,9 +71,6 @@ class LegacyNodeImageKeyMigration(
  */
 val LEGACY_NODE_IMAGE_KEY = stringPreferencesKey("api-key")
 
-// Public rather than `internal` only because the test that pins it is still in `:app`: the
-// fakes it shares with the ViewModel tests are one file, and two copies of a fake drift. Step
-// D1 brings `ui/` down here and the whole test tree with it.
 internal object ImageHostKeys {
     val SELECTED = stringPreferencesKey("selected")
 
@@ -109,6 +126,54 @@ class ImageHostSecretEncryptionMigration(private val cipher: SecretCipher) : Dat
 
     override suspend fun cleanUp() = Unit
 }
+
+/**
+ * Removes the legacy single-host `nodeimage` store once the multi-host store no longer needs it.
+ *
+ * Runs after [LegacyNodeImageKeyMigration] and [ImageHostSecretEncryptionMigration]. Deletion runs
+ * in [cleanUp] — after DataStore has persisted the migrated preferences — and only when `SELECTED`
+ * is present and `nodeimage.token` is not left in plaintext. If keystore encryption failed, this
+ * migration does not run so the legacy credential is preserved until a later launch encrypts it.
+ *
+ * Because it inspects the current store state rather than whether [LegacyNodeImageKeyMigration] ran
+ * in this process, it also performs one-time compensating cleanup for installs that migrated on an
+ * earlier version which left `nodeimage.preferences_pb` behind.
+ */
+class LegacyNodeImageCleanupMigration(
+    private val hasLegacyStore: suspend () -> Boolean,
+    private val clearLegacyStore: suspend () -> Unit,
+) : DataMigration<Preferences> {
+    override suspend fun shouldMigrate(currentData: Preferences): Boolean =
+        currentData.isSafeToClearLegacyNodeImage() && hasLegacyStore()
+
+    override suspend fun migrate(currentData: Preferences): Preferences = currentData
+
+    override suspend fun cleanUp() {
+        clearLegacyStore()
+    }
+}
+
+/**
+ * Wraps this store so writes that leave it migrated and without a plaintext NodeImage credential
+ * (such as disconnecting NodeImage or saving an encrypted replacement after an earlier keystore
+ * failure) clear the legacy `nodeimage` store immediately instead of waiting for the next launch.
+ */
+fun DataStore<Preferences>.withLegacyNodeImageCleanup(
+    hasLegacyStore: suspend () -> Boolean,
+    clearLegacyStore: suspend () -> Unit,
+): DataStore<Preferences> = object : DataStore<Preferences> by this {
+    override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences {
+        val updated = this@withLegacyNodeImageCleanup.updateData(transform)
+        if (updated.isSafeToClearLegacyNodeImage() && hasLegacyStore()) {
+            clearLegacyStore()
+        }
+        return updated
+    }
+}
+
+private fun Preferences.isSafeToClearLegacyNodeImage(): Boolean =
+    this[ImageHostKeys.SELECTED] != null &&
+        !this[ImageHostKeys.token(ImageHostProvider.NODE_IMAGE)].orEmpty().isPlaintextSecret()
 
 private fun String.isPlaintextSecret() = isNotEmpty() && !SecretCipher.isEncrypted(this)
 

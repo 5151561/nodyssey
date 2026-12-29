@@ -8,21 +8,25 @@
 
     `app_webview` is where the WebView keeps its cookie store; `webview` covers the variant some
     versions use. Room is a re-downloadable cache and may include signed-in-only boards, so the whole
-    database domain is excluded. Settings remain safe and useful to restore.
+    database domain is excluded. The legacy `nodeimage` DataStore held an API key in plaintext before
+    the multi-host store encrypted credentials, so it is excluded too. Other settings remain safe and
+    useful to restore.
 -->
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="database" path="." />
         <exclude domain="root" path="app_webview" />
         <exclude domain="root" path="webview" />
+        <exclude domain="file" path="datastore/nodeimage.preferences_pb" />
     </cloud-backup>
     <!--
-        A device transfer is direct rather than via the cloud, but the cookie still belongs to the old
-        device's session, so it is excluded there too.
+        A device transfer is direct rather than via the cloud, but the cookie and legacy plaintext
+        API key still should not leave the device, so they are excluded there too.
     -->
     <device-transfer>
         <exclude domain="database" path="." />
         <exclude domain="root" path="app_webview" />
         <exclude domain="root" path="webview" />
+        <exclude domain="file" path="datastore/nodeimage.preferences_pb" />
     </device-transfer>
 </data-extraction-rules>

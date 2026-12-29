@@ -1,5 +1,10 @@
 package io.github.nodyssey.data.imagehost
 
+import androidx.datastore.core.CorruptionException
+import androidx.datastore.core.DataMigration
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.mutablePreferencesOf
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -9,14 +14,23 @@ import io.github.nodyssey.data.security.ReversingCipher
 import io.github.nodyssey.data.security.SecretCipher
 import io.github.nodyssey.data.security.UnencryptableCipher
 import io.github.nodyssey.data.security.UnreadableCipher
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import okio.IOException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Rule
 import org.junit.Test
+import java.io.File
+import java.nio.file.Files
 
 private const val NODE_IMAGE_KEY = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
@@ -129,7 +143,7 @@ class ImageHostSettingsTest {
      */
     @Test
     fun `an existing NodeImage key is carried into the multi-host store`() = runTest {
-        val migration = LegacyNodeImageKeyMigration { NODE_IMAGE_KEY }
+        val migration = LegacyNodeImageKeyMigration(readLegacyKey = { NODE_IMAGE_KEY })
 
         assertTrue("a store that has never been written must migrate", migration.shouldMigrate(emptyPreferences()))
         val migrated = migration.migrate(emptyPreferences())
@@ -139,22 +153,233 @@ class ImageHostSettingsTest {
         assertFalse("it must not run twice", migration.shouldMigrate(migrated))
     }
 
-    /** A fresh install has no old file. That is not an error, and it must not leave the store unwritten. */
+    /** A fresh install or blank legacy key migrates to a selection with no credential. */
     @Test
-    fun `a fresh install migrates to a selection with no credential`() = runTest {
-        val migrated = LegacyNodeImageKeyMigration { null }.migrate(emptyPreferences())
+    fun `a fresh install or blank legacy key migrates to a selection with no credential`() = runTest {
+        val absent = LegacyNodeImageKeyMigration(readLegacyKey = { null }).migrate(emptyPreferences())
+        assertEquals(ImageHostProvider.NODE_IMAGE.id, absent[stringPreferencesKey("selected")])
+        assertNull(absent[stringPreferencesKey("nodeimage.token")])
+
+        val blank = LegacyNodeImageKeyMigration(readLegacyKey = { "   " }).migrate(emptyPreferences())
+        assertEquals(ImageHostProvider.NODE_IMAGE.id, blank[stringPreferencesKey("selected")])
+        assertNull(blank[stringPreferencesKey("nodeimage.token")])
+    }
+
+    /** A genuinely corrupt old store yields a selection and cleans up the corrupt file. */
+    @Test
+    fun `a corrupt old store yields a selection and cleans up the corrupt file`() = runTest {
+        var cleared = false
+        val migration = LegacyNodeImageKeyMigration(
+            readLegacyKey = { throw CorruptionException("bad protobuf") },
+            clearCorruptLegacy = { cleared = true },
+        )
+
+        val migrated = migration.migrate(emptyPreferences())
+        assertFalse("corrupt file must not be cleared before DataStore persists SELECTED", cleared)
+        migration.cleanUp()
 
         assertEquals(ImageHostProvider.NODE_IMAGE.id, migrated[stringPreferencesKey("selected")])
         assertNull(migrated[stringPreferencesKey("nodeimage.token")])
+        assertTrue("corrupt legacy store must be cleaned up after migration", cleared)
     }
 
-    /** A failure reading the old file must not stop the app from having a usable store. */
+    /**
+     * A transient I/O error reading the legacy store must NOT mark migration done, must degrade
+     * safely without crashing reads, and must retry on the next read until the key is carried over
+     * and encrypted.
+     */
     @Test
-    fun `an unreadable old store still yields a selection`() = runTest {
-        val migrated = LegacyNodeImageKeyMigration { error("corrupt") }.migrate(emptyPreferences())
+    fun `a transient IO error retries migration on the next read without losing the legacy key`() = runTest {
+        var failRead = true
+        var legacyExists = true
+        val dataStore = newTempStore(
+            migrations = listOf(
+                LegacyNodeImageKeyMigration(
+                    readLegacyKey = {
+                        if (failRead) throw IOException("transient read failure")
+                        NODE_IMAGE_KEY
+                    },
+                ),
+                ImageHostSecretEncryptionMigration(ReversingCipher),
+                LegacyNodeImageCleanupMigration(
+                    hasLegacyStore = { legacyExists },
+                    clearLegacyStore = { legacyExists = false },
+                ),
+            ),
+        )
+        val migratedSettings = DataStoreImageHostSettings(dataStore, ReversingCipher)
 
-        assertEquals(ImageHostProvider.NODE_IMAGE.id, migrated[stringPreferencesKey("selected")])
+        // First read hits the transient IOException: UI-facing Flow falls back to defaults without
+        // crashing, and the legacy store is left untouched.
+        assertEquals("", migratedSettings.config(ImageHostProvider.NODE_IMAGE).first().token)
+        assertTrue("legacy store must stay intact after a transient IO error", legacyExists)
+
+        // Second read succeeds: DataStore retries migration, encrypts the key, and cleans up.
+        failRead = false
+        assertEquals(NODE_IMAGE_KEY, migratedSettings.config(ImageHostProvider.NODE_IMAGE).first().token)
+        assertFalse("legacy store must be cleaned up after retry succeeds", legacyExists)
     }
+
+    /** Coroutine cancellation during migration must propagate rather than be recorded as migrated. */
+    @Test
+    fun `cancellation during legacy migration propagates immediately`() = runTest {
+        val migration = LegacyNodeImageKeyMigration(
+            readLegacyKey = { throw CancellationException("cancelled") },
+        )
+
+        try {
+            migration.migrate(emptyPreferences())
+            fail("expected CancellationException to propagate")
+        } catch (_: CancellationException) {
+            // Expected.
+        }
+    }
+
+    /**
+     * The legacy plaintext store is deleted only after the migrated credential has been encrypted
+     * and persisted to the new store.
+     */
+    @Test
+    fun `legacy plaintext store is cleaned up only after encrypted credential is persisted`() = runTest {
+        val file = newTempStoreFile("imagehost-encrypted-cleanup")
+        var legacyExists = true
+        var tokenEncryptedWhenCleared = false
+
+        val dataStore = newTempStore(
+            file = file,
+            migrations = listOf(
+                LegacyNodeImageKeyMigration(readLegacyKey = { NODE_IMAGE_KEY }),
+                ImageHostSecretEncryptionMigration(ReversingCipher),
+                LegacyNodeImageCleanupMigration(
+                    hasLegacyStore = { legacyExists },
+                    clearLegacyStore = {
+                        // DataStore persists the migrated file before invoking cleanUp().
+                        tokenEncryptedWhenCleared = file.exists() && file.length() > 0L
+                        legacyExists = false
+                    },
+                ),
+            ),
+        )
+
+        val migratedSettings = DataStoreImageHostSettings(dataStore, ReversingCipher)
+        assertEquals(NODE_IMAGE_KEY, migratedSettings.config(ImageHostProvider.NODE_IMAGE).first().token)
+        assertFalse("legacy plaintext store must be cleaned up after encryption succeeds", legacyExists)
+        assertTrue("new store file must already be persisted when legacy cleanup runs", tokenEncryptedWhenCleared)
+
+        val onDisk = DataStoreImageHostSettings(dataStore, PlainCipher).config(ImageHostProvider.NODE_IMAGE).first()
+        assertTrue("stored token must be ciphertext", SecretCipher.isEncrypted(onDisk.token))
+    }
+
+    /** If keystore encryption fails, the legacy plaintext store must not be deleted. */
+    @Test
+    fun `legacy plaintext store is preserved when keystore encryption fails`() = runTest {
+        var legacyExists = true
+        val dataStore = newTempStore(
+            migrations = listOf(
+                LegacyNodeImageKeyMigration(readLegacyKey = { NODE_IMAGE_KEY }),
+                ImageHostSecretEncryptionMigration(UnencryptableCipher),
+                LegacyNodeImageCleanupMigration(
+                    hasLegacyStore = { legacyExists },
+                    clearLegacyStore = { legacyExists = false },
+                ),
+            ),
+        )
+
+        val migratedSettings = DataStoreImageHostSettings(dataStore, UnencryptableCipher)
+        assertEquals(NODE_IMAGE_KEY, migratedSettings.config(ImageHostProvider.NODE_IMAGE).first().token)
+        assertTrue("legacy plaintext store must not be deleted when encryption failed", legacyExists)
+    }
+
+    /**
+     * Installs that migrated on an earlier version already have `SELECTED` and an encrypted token
+     * in `imagehost`, with a leftover `nodeimage` file still on disk. Compensating cleanup must
+     * remove that leftover once on the next launch.
+     */
+    @Test
+    fun `already migrated store performs one-time compensating cleanup of leftover legacy file`() = runTest {
+        val file = newTempStoreFile("imagehost-compensating")
+        val initialScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val seedStore = PreferenceDataStoreFactory.create(scope = initialScope) { file }
+            seedStore.edit { prefs ->
+                prefs[ImageHostKeys.SELECTED] = ImageHostProvider.NODE_IMAGE.id
+                prefs[ImageHostKeys.token(ImageHostProvider.NODE_IMAGE)] =
+                    requireNotNull(ReversingCipher.encrypt(NODE_IMAGE_KEY))
+            }
+        } finally {
+            initialScope.cancel()
+        }
+
+        var legacyExists = true
+        var clearCalls = 0
+        val reopenedStore = newTempStore(
+            file = file,
+            migrations = listOf(
+                LegacyNodeImageKeyMigration(readLegacyKey = { error("must not re-run key migration") }),
+                ImageHostSecretEncryptionMigration(ReversingCipher),
+                LegacyNodeImageCleanupMigration(
+                    hasLegacyStore = { legacyExists },
+                    clearLegacyStore = {
+                        clearCalls++
+                        legacyExists = false
+                    },
+                ),
+            ),
+        )
+
+        val reopenedSettings = DataStoreImageHostSettings(reopenedStore, ReversingCipher)
+        assertEquals(NODE_IMAGE_KEY, reopenedSettings.config(ImageHostProvider.NODE_IMAGE).first().token)
+        assertFalse("leftover legacy file must be removed by compensating cleanup", legacyExists)
+        assertEquals(1, clearCalls)
+    }
+
+    /**
+     * When encryption failed on launch and left the legacy file intact, disconnecting NodeImage
+     * must clear the legacy plaintext file immediately rather than leaving it behind.
+     */
+    @Test
+    fun `disconnecting NodeImage leaves no legacy plaintext store behind`() = runTest {
+        var legacyExists = true
+        val rawStore = newTempStore(
+            migrations = listOf(
+                LegacyNodeImageKeyMigration(readLegacyKey = { NODE_IMAGE_KEY }),
+                ImageHostSecretEncryptionMigration(UnencryptableCipher),
+                LegacyNodeImageCleanupMigration(
+                    hasLegacyStore = { legacyExists },
+                    clearLegacyStore = { legacyExists = false },
+                ),
+            ),
+        )
+        val wrappedStore = rawStore.withLegacyNodeImageCleanup(
+            hasLegacyStore = { legacyExists },
+            clearLegacyStore = { legacyExists = false },
+        )
+        val migratedSettings = DataStoreImageHostSettings(wrappedStore, UnencryptableCipher)
+
+        assertEquals(NODE_IMAGE_KEY, migratedSettings.config(ImageHostProvider.NODE_IMAGE).first().token)
+        assertTrue("legacy store stays while token is unencrypted", legacyExists)
+
+        // Switching to another host while NodeImage still has an unencrypted token keeps legacy intact.
+        migratedSettings.select(ImageHostProvider.LSKY_PRO)
+        assertTrue("switching host must not delete legacy while NodeImage token is still plaintext", legacyExists)
+
+        // Disconnecting NodeImage removes its token and clears the leftover legacy plaintext file.
+        migratedSettings.disconnect(ImageHostProvider.NODE_IMAGE)
+        assertFalse("disconnecting NodeImage must clear any leftover legacy store", legacyExists)
+    }
+
+    private fun newTempStoreFile(prefix: String = "imagehost-migration"): File {
+        val directory = Files.createTempDirectory("nodyssey-$prefix").toFile().apply { deleteOnExit() }
+        return File(directory, "$prefix.preferences_pb")
+    }
+
+    private fun kotlinx.coroutines.test.TestScope.newTempStore(
+        file: File = newTempStoreFile(),
+        migrations: List<DataMigration<Preferences>>,
+    ) = PreferenceDataStoreFactory.create(
+        scope = backgroundScope,
+        migrations = migrations,
+    ) { file }
 
     /** What a backup, or anyone reading the file, would find where the credential used to be. */
     @Test

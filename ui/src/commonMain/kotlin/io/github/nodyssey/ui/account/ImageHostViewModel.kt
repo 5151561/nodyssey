@@ -24,10 +24,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.launchIn
-import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -53,7 +52,16 @@ class ImageHostViewModel(
     private val _uiState = MutableStateFlow(ImageHostUiState())
     val uiState: StateFlow<ImageHostUiState> = _uiState.asStateFlow()
 
-    private var loadJob: Job? = null
+    private var refreshJob: Job? = null
+    private var selectJob: Job? = null
+    private var pendingProvider: ImageHostProvider? = null
+
+    /**
+     * Monotonic generation incremented on every provider switch, save, or disconnect so late
+     * completions from an earlier provider or superseded write never overwrite [storedToken] or
+     * [_uiState].
+     */
+    private var stateGeneration: Long = 0L
 
     /** The live credential for the selected host. Deliberately not part of [ImageHostUiState]. */
     private var storedToken: String = ""
@@ -61,15 +69,28 @@ class ImageHostViewModel(
     init {
         // Only the *selection* is collected. Collecting the configuration too would overwrite what
         // the user is typing every time the store re-emits, which it does on every save.
-        repository.selected
-            .distinctUntilChanged()
-            .onEach { provider -> load(provider) }
-            .launchIn(viewModelScope)
+        viewModelScope.launch {
+            repository.selected
+                .distinctUntilChanged()
+                .collectLatest { provider -> load(provider) }
+        }
     }
 
     fun selectProvider(provider: ImageHostProvider) {
-        if (provider == _uiState.value.provider) return
-        viewModelScope.launch { repository.select(provider) }
+        val target = pendingProvider ?: _uiState.value.provider
+        if (provider == target) return
+        pendingProvider = provider
+        stateGeneration++
+        refreshJob?.cancel()
+        selectJob?.cancel()
+        selectJob = viewModelScope.launch {
+            try {
+                repository.select(provider)
+            } catch (throwable: Throwable) {
+                if (pendingProvider == provider) pendingProvider = null
+                throw throwable
+            }
+        }
     }
 
     fun updateSiteUrl(value: String) =
@@ -94,8 +115,11 @@ class ImageHostViewModel(
             _uiState.update { it.copy(problem = problem) }
             return
         }
+        val generation = ++stateGeneration
+        refreshJob?.cancel()
         viewModelScope.launch {
             repository.save(config)
+            if (!isCurrentSelection(config.provider, generation)) return@launch
             // Read the credential back rather than assume the write took. A secret goes to disk
             // through the Android Keystore (iOS stores it as typed, out of backup), and a
             // device that refuses to encrypt stores *nothing* rather than the credential in the
@@ -104,7 +128,10 @@ class ImageHostViewModel(
             // shows a fingerprint of a credential that never landed, and the next visit says 未连接
             // with an empty field — which is indistinguishable, from the outside, from a save button
             // that does nothing.
-            if (config.secret.isNotBlank() && repository.config(config.provider).first().secret.isBlank()) {
+            val secretMissing =
+                config.secret.isNotBlank() && repository.config(config.provider).first().secret.isBlank()
+            if (!isCurrentSelection(config.provider, generation)) return@launch
+            if (secretMissing) {
                 storedToken = ""
                 _uiState.update {
                     it.copy(
@@ -126,7 +153,7 @@ class ImageHostViewModel(
                     problem = null,
                 )
             }
-            refresh(announceOnSuccess = true)
+            refreshFor(config.provider, generation, announceOnSuccess = true)
         }
     }
 
@@ -136,9 +163,12 @@ class ImageHostViewModel(
 
     fun confirmDisconnect() {
         val provider = _uiState.value.provider
+        val generation = ++stateGeneration
+        refreshJob?.cancel()
+        _uiState.update { it.copy(confirmingDisconnect = false) }
         viewModelScope.launch {
             repository.disconnect(provider)
-            loadJob?.cancel()
+            if (!isCurrentSelection(provider, generation)) return@launch
             storedToken = ""
             val isCustom = provider == ImageHostProvider.CUSTOM
             _uiState.update {
@@ -163,10 +193,18 @@ class ImageHostViewModel(
     }
 
     fun refresh(announceOnSuccess: Boolean = false) {
-        loadJob?.cancel()
-        loadJob = viewModelScope.launch {
-            val state = _uiState.value
-            val config = state.toConfig(storedToken)
+        refreshFor(_uiState.value.provider, stateGeneration, announceOnSuccess)
+    }
+
+    private fun refreshFor(
+        provider: ImageHostProvider,
+        generation: Long,
+        announceOnSuccess: Boolean = false,
+    ) {
+        val config = _uiState.value.toConfig(storedToken)
+        refreshJob?.cancel()
+        refreshJob = viewModelScope.launch {
+            if (!isCurrentSelection(provider, generation)) return@launch
             val blocker = when {
                 !config.provider.browsable -> ImageHostError.Unsupported
                 !config.isConfigured -> ImageHostError.NotConfigured
@@ -190,6 +228,7 @@ class ImageHostViewModel(
             _uiState.update { it.copy(isLoadingImages = true, imagesError = null) }
             runCatchingExceptCancellation { repository.images() }
                 .onSuccess { images ->
+                    if (!isCurrentSelection(provider, generation)) return@launch
                     _uiState.update {
                         it.copy(
                             isLoadingImages = false,
@@ -203,6 +242,7 @@ class ImageHostViewModel(
                         )
                     }
                 }.onFailure { throwable ->
+                    if (!isCurrentSelection(provider, generation)) return@launch
                     _uiState.update {
                         it.copy(
                             isLoadingImages = false,
@@ -226,18 +266,23 @@ class ImageHostViewModel(
     fun dismissDelete() = _uiState.update { it.copy(deleting = null) }
 
     fun confirmDelete() {
-        val target = _uiState.value.deleting ?: return
+        val state = _uiState.value
+        val target = state.deleting ?: return
+        val provider = state.provider
+        val generation = stateGeneration
+        _uiState.update { it.copy(deleting = null) }
         viewModelScope.launch {
-            _uiState.update { it.copy(deleting = null) }
             runCatchingExceptCancellation { repository.delete(target) }
                 .onSuccess {
-                    _uiState.update { state ->
-                        state.copy(
-                            images = state.images.filterNot { it.id == target.id },
+                    if (!isCurrentSelection(provider, generation)) return@launch
+                    _uiState.update { current ->
+                        current.copy(
+                            images = current.images.filterNot { it.id == target.id },
                             message = AccountMessage.Info(Res.string.imagehost_deleted),
                         )
                     }
                 }.onFailure { throwable ->
+                    if (!isCurrentSelection(provider, generation)) return@launch
                     _uiState.update {
                         it.copy(message = AccountMessage.Info(throwable.toImageHostError().messageRes()))
                     }
@@ -248,7 +293,10 @@ class ImageHostViewModel(
     fun consumeMessage() = _uiState.update { it.copy(message = null) }
 
     private suspend fun load(provider: ImageHostProvider) {
+        val generation = ++stateGeneration
+        refreshJob?.cancel()
         val config = repository.config(provider).first()
+        if (generation != stateGeneration) return
         storedToken = config.token
         _uiState.update {
             it.copy(
@@ -261,12 +309,19 @@ class ImageHostViewModel(
                 credentialMask = config.secret.mask(),
                 custom = config.custom,
                 problem = null,
+                confirmingDisconnect = false,
+                deleting = null,
+                isLoadingImages = false,
                 images = emptyList(),
                 imagesError = null,
             )
         }
-        refresh()
+        if (pendingProvider == provider) pendingProvider = null
+        refreshFor(provider, generation)
     }
+
+    private fun isCurrentSelection(provider: ImageHostProvider, generation: Long): Boolean =
+        generation == stateGeneration && _uiState.value.provider == provider
 
     companion object {
         fun factory(container: AppContainer): ViewModelProvider.Factory = viewModelFactory {
