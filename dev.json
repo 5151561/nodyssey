@@ -1,15 +1,15 @@
 {
   "schema": 1,
   "channel": "dev",
-  "versionName": "1.2.24-dev.1",
-  "tag": "v1.2.24-dev.1",
-  "publishedOn": "2026-12-17",
-  "notes": "测试版，由 tag `v1.2.24-dev.1` 构建。不是正式版本，可能不稳定。\n\n### 新增\n\n- 主题支持 Plaza 经典和夜航两套外观，并可单独搭配配色、字体与圆角、首页帖子布局和设置分组。应用整套主题也可保留自选配色。\n\n### 修复\n\n- 修复在正文和表格中长按链接时无法选词、松手后误打开链接的问题。\n- 修复部分 403 错误、登录失效和 Cloudflare 验证被误判的问题。\n- 修复切换会话和加载分页时可能读到旧缓存的问题。\n\n**Full Changelog**: https://github.com/5151561/nodyssey/compare/v1.2.23.1...v1.2.24-dev.1",
+  "versionName": "1.2.24-dev.2",
+  "tag": "v1.2.24-dev.2",
+  "publishedOn": "2026-12-30",
+  "notes": "测试版，由 tag `v1.2.24-dev.2` 构建。不是正式版本，可能不稳定。\n\n### 新增\n\n- 阅读时遇到 Cloudflare 验证会自动打开验证页，通过后恢复加载。\n\n### 优化\n\n- 优化冷启动、列表滑动和帖子详情加载。\n- 离线图片按站点分开保存，升级后自动迁移已有图片。\n\n### 修复\n\n- 修复连续返回可能导致应用闪退的问题。\n- 修复 Cloudflare 验证凭据更新时可能误清阅读记录和缓存的问题。\n- 修复未登录搜索时误报解析失败的问题，转到网页搜索时保留搜索条件。\n- 修复从帖子返回搜索结果时列表位置跳动，以及部分中英文混排段落末尾单字换行的问题。\n- 修复图床设置保存失败时仍提示成功、删除后图片重新出现等问题。更换图床地址时，仅在同源地址间复用已保存的密钥。\n\n**Full Changelog**: https://github.com/5151561/nodyssey/compare/v1.2.24-dev.1...v1.2.24-dev.2",
   "apk": {
-    "name": "nodyssey-v1.2.24-dev.1.apk",
-    "url": "https://github.com/5151561/nodyssey/releases/download/v1.2.24-dev.1/nodyssey-v1.2.24-dev.1.apk",
-    "sizeBytes": 6271435,
-    "sha256": "bc5c1f0175881ad4f3cf9c9b547cc7128fd0c5ef2511ac9bac4353107c3a2fcb"
+    "name": "nodyssey-v1.2.24-dev.2.apk",
+    "url": "https://github.com/5151561/nodyssey/releases/download/v1.2.24-dev.2/nodyssey-v1.2.24-dev.2.apk",
+    "sizeBytes": 6288071,
+    "sha256": "4cc4019d65d01e636a3febc322697bc2a67b6cc8687b94bcda068197292ef991"
   },
-  "releaseUrl": "https://github.com/5151561/nodyssey/releases/tag/v1.2.24-dev.1"
+  "releaseUrl": "https://github.com/5151561/nodyssey/releases/tag/v1.2.24-dev.2"
 }
