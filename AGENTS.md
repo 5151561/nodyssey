@@ -132,6 +132,14 @@ Treat every bump of those as behavioural: run the full UI, lint, and release gat
 
 Use four-space indentation, LF endings, UTF-8, and trailing commas in multiline Kotlin. Spotless with ktlint is authoritative; rule overrides are in the root `build.gradle.kts`. Name classes and Composables in `PascalCase`, functions and properties in `camelCase`, and tests as readable backtick sentences. Preserve the repository’s UDF flow: Repository → ViewModel → immutable `UiState` → Compose. Keep CSS selectors centralized in `:shared`'s `core/html/Selectors.kt`, inject dispatchers and clocks, and never swallow coroutine cancellation.
 
+## Code Review Guidelines
+
+Review for engineering quality, simplicity and overengineering. The goal is to reduce maintenance burden.
+
+- **Fix only clear defects.** Identify the concrete conditions that trigger the problem and what goes wrong. A hypothetical risk alone does not justify a change.
+- **Refactor only when the result is clearly simpler.** Leave working code alone when the only benefit is architectural uniformity. Keep unrelated cleanup out of scope.
+- **Let the findings determine the work.** Do not aim for a certain number of issues or plan cleanup batches in advance. If nothing warrants a change, say so and leave the code as it is.
+
 ## Testing Guidelines
 
 Name test files `*Test.kt` and place them beside the corresponding package. Parser tests must use committed fixtures, never the live NodeSeek site. Add a regression test for a logic bug fix and update committed Room schemas whenever entities or migrations change. No numeric coverage target exists; changed behavior should have focused tests.
