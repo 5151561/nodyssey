@@ -52,25 +52,13 @@ interface OfflineFileStore {
     /** Refuses a download that would leave the device with less than [SPACE_FLOOR_BYTES] of room. */
     fun hasRoomFor(bytes: Long): Boolean
 
-    /**
-     * Whether this store may still have unmigrated files in the legacy shared `offline/images`
-     * directory.
-     *
-     * False once [migrateFromLegacy] has completed, and false
-     * when no legacy directory exists — letting callers avoid querying the database on every read
-     * or sweep.
-     */
-    val needsLegacyMigration: Boolean
-        get() = false
+    val legacyImages: LegacyOfflineImages? get() = null
 
-    /**
-     * Copies any files named in [fileNames] that are missing from this store out of the legacy
-     * shared `offline/images` directory, retaining the source until all sites have finished.
-     *
-     * Idempotent: files already present in this store are kept as-is, and once all referenced
-     * legacy files are accounted for, [needsLegacyMigration] becomes false.
-     */
-    fun migrateFromLegacy(fileNames: Collection<String>) = Unit
+    val needsLegacyMigration: Boolean get() = legacyImages?.pending == true
+
+    fun migrateFromLegacy(fileNames: Collection<String>) {
+        legacyImages?.migrate(fileNames)
+    }
 
     companion object {
         /**
@@ -99,7 +87,11 @@ suspend fun migrateInactiveOfflineImages(
         if (site == active) continue
         runCatchingExceptCancellation {
             val files = filesFor(site)
-            if (!files.needsLegacyMigration) return@runCatchingExceptCancellation
+            if (!files.needsLegacyMigration) {
+                // Retry cleanup after interruption between the last marker and deletion.
+                files.legacyImages?.reclaimIfComplete()
+                return@runCatchingExceptCancellation
+            }
             val name = databaseFileName(site)
             val entries = databaseFiles()
             val names = if (name in entries) {

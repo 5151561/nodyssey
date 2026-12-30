@@ -326,6 +326,37 @@ class OfflineSiteIsolationTest {
     }
 
     @Test
+    fun `an unrelated image skips migration and a failed copy backs off before retrying`() = runTest {
+        val files = AndroidOfflineFileStore.of(filesDir, Site.DEEPFLOOD)
+        val legacy = AndroidOfflineFileStore(File(filesDir, "offline"))
+        val url = "https://img.example/owned.png"
+        val name = legacy.nameOf(url)
+        legacy.write(name, byteArrayOf(7))
+        seedStoredThreadWithImages(deepFloodDb, 7L, listOf(OfflineImageEntity(7L, url, name, 1L)))
+        val library = library(deepFloodDb, FakePostRemoteDataSource(), files, testPreferenceStore(backgroundScope))
+        val interceptor = OfflineImageInterceptor(files) { library.ensureLegacyMigrated() }
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        suspend fun load(image: String): Any? {
+            val chain = RecordingChain(ImageRequest.Builder(context).data(image).build())
+            interceptor.intercept(chain)
+            return chain.forwardedRequest?.data
+        }
+
+        val avatar = "https://img.example/avatar.png"
+        assertEquals(avatar, load(avatar))
+        assertTrue(files.needsLegacyMigration)
+        val target = File(files.root, "images/$name")
+        assertTrue(target.mkdirs())
+        assertEquals(url, load(url))
+        assertTrue(target.delete())
+        assertEquals(url, load(url))
+        assertTrue(files.needsLegacyMigration)
+        clock.advanceBy(60_000L)
+        assertEquals(target, load(url))
+        assertArrayEquals(byteArrayOf(7), target.readBytes())
+    }
+
+    @Test
     fun `offline image interceptor migrates legacy deepflood image on first read`() =
         runTest {
             val url = "https://img.example/df-cached.png"

@@ -78,6 +78,7 @@ class RoomOfflineLibrary(
     override val isAvailable: Boolean = true
 
     private val legacyMigrationMutex = Mutex()
+    private var lastMigrationAttempt: Long? = null
 
     /**
      * Copies pre-existing offline images referenced by this site's database out of the legacy
@@ -91,7 +92,11 @@ class RoomOfflineLibrary(
         withContext(dispatchers.io) {
             legacyMigrationMutex.withLock {
                 if (!files.needsLegacyMigration) return@withLock
+                // A full disk must not trigger another scan for each waiting image.
+                val now = clock.nowMillis()
+                if (lastMigrationAttempt?.let { now - it in 0L until 60_000L } == true) return@withLock
                 files.migrateFromLegacy(dao.liveFileNames())
+                lastMigrationAttempt = clock.nowMillis()
             }
         }
     }

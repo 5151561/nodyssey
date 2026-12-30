@@ -2,6 +2,7 @@ package io.github.nodyssey.ios
 
 import io.github.nodyssey.core.ActiveSite
 import io.github.nodyssey.core.Site
+import io.github.nodyssey.data.offline.LegacyOfflineImages
 import io.github.nodyssey.data.offline.OfflineFileStore
 import io.github.nodyssey.data.offline.offlineDirectoryName
 import kotlinx.cinterop.ExperimentalForeignApi
@@ -12,7 +13,6 @@ import okio.Path.Companion.toPath
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSFileSystemFreeSize
 import platform.Foundation.NSURL
-import kotlin.concurrent.Volatile
 
 /**
  * [OfflineFileStore] on this device's filesystem — the Apple counterpart of `AndroidOfflineFileStore`.
@@ -29,14 +29,10 @@ import kotlin.concurrent.Volatile
 class IosOfflineFileStore(
     val root: Path,
     private val fileSystem: FileSystem = FileSystem.SYSTEM,
-    private val legacyRoot: Path? = null,
+    legacyRoot: Path? = null,
 ) : OfflineFileStore {
     private val images = root / "images"
-    private val legacyImages = legacyRoot?.let { it / "images" }
-    private val migrationMarker = root / LEGACY_MIGRATION_MARKER
-
-    @Volatile
-    private var legacyMigrated: Boolean = legacyRoot == null
+    override val legacyImages = legacyRoot?.let { LegacyOfflineImages(root, it, fileSystem) }
 
     override fun nameOf(url: String): String = url.encodeUtf8().sha256().hex()
 
@@ -83,91 +79,7 @@ class IosOfflineFileStore(
         return free - bytes > OfflineFileStore.SPACE_FLOOR_BYTES
     }
 
-    override val needsLegacyMigration: Boolean
-        get() {
-            if (legacyMigrated) return false
-            val legacy = legacyImages ?: return false
-            if (fileSystem.exists(migrationMarker) || fileSystem.metadataOrNull(legacy)?.isDirectory != true) {
-                legacyMigrated = true
-                if (fileSystem.exists(migrationMarker)) reclaimLegacyImages()
-                return false
-            }
-            return true
-        }
-
-    override fun migrateFromLegacy(fileNames: Collection<String>) {
-        if (!needsLegacyMigration) return
-        val legacy =
-            legacyImages ?: run {
-                legacyMigrated = true
-                return
-            }
-        if (fileSystem.exists(migrationMarker) || fileSystem.metadataOrNull(legacy)?.isDirectory != true) {
-            legacyMigrated = true
-            return
-        }
-        val legacyEntries =
-            runCatching { fileSystem.list(legacy).mapTo(HashSet()) { it.name } }
-                .getOrElse { return }
-        if (legacyEntries.isEmpty()) {
-            markLegacyMigrated()
-            return
-        }
-        var allCopied = true
-        for (name in fileNames) {
-            if (name !in legacyEntries) continue
-            val target = images / name
-            if (fileSystem.metadataOrNull(target)?.isRegularFile == true) continue
-            val source = legacy / name
-            if (fileSystem.metadataOrNull(source)?.isRegularFile != true) return
-            val copied =
-                runCatching {
-                    fileSystem.createDirectories(images)
-                    copyAtomically(source, target)
-                }.isSuccess
-            if (!copied) allCopied = false
-        }
-        if (allCopied) {
-            markLegacyMigrated()
-        }
-    }
-
-    private fun copyAtomically(
-        source: Path,
-        target: Path,
-    ) {
-        val temp = images / "${target.name}.migrate.tmp"
-        try {
-            fileSystem.copy(source, temp)
-            fileSystem.atomicMove(temp, target)
-        } catch (t: Throwable) {
-            runCatching { fileSystem.delete(temp, mustExist = false) }
-            throw t
-        }
-    }
-
-    private fun reclaimLegacyImages() {
-        val legacy = legacyImages ?: return
-        val base = legacyRoot?.parent ?: return
-        runCatching {
-            if (Site.entries.all { fileSystem.exists(base / offlineDirectoryName(it) / LEGACY_MIGRATION_MARKER) }) {
-                fileSystem.deleteRecursively(legacy, mustExist = false)
-            }
-        }
-    }
-
-    private fun markLegacyMigrated() {
-        runCatching {
-            fileSystem.createDirectories(root)
-            fileSystem.write(migrationMarker) {}
-        }.onFailure { return }
-        legacyMigrated = true
-        reclaimLegacyImages()
-    }
-
     companion object {
-        private const val LEGACY_MIGRATION_MARKER = ".legacy-migrated"
-
         /**
          * Opens the per-site directory downloads live in.
          *

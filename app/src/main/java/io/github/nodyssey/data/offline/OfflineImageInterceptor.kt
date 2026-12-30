@@ -22,7 +22,9 @@ class OfflineImageInterceptor(
     override suspend fun intercept(chain: Interceptor.Chain): ImageResult {
         val url = chain.request.data.toString()
         if (!url.startsWith("http://") && !url.startsWith("https://")) return chain.proceed()
-        if (files.needsLegacyMigration) ensureMigrated()
+        if (files.needsLegacyMigration && files.fileOf(url) == null && files.legacyImages?.contains(files.nameOf(url)) == true) {
+            ensureMigrated()
+        }
         val file = files.fileOf(url) ?: return chain.proceed()
         val request =
             chain.request
