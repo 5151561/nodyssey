@@ -147,14 +147,9 @@ class SearchViewModel(
 
     fun submitSearch() {
         val state = _uiState.value
-        // Straight off the field, not off a mirror: what gets searched has to be what is in the box
-        // at the moment the key was pressed.
-        val typed = query.text.toString()
         executeSearch(
-            query = typed,
-            historyEntry =
             SearchHistoryEntry(
-                query = typed,
+                query = query.text.toString(),
                 target = state.target,
                 categorySlug = if (state.target == SearchTarget.POSTS) state.selectedBoard else null,
                 sort = state.sort,
@@ -171,7 +166,7 @@ class SearchViewModel(
                 sort = entry.sort,
             )
         }
-        executeSearch(entry.query, entry)
+        executeSearch(entry)
     }
 
     fun removeHistory(entry: SearchHistoryEntry) {
@@ -226,12 +221,9 @@ class SearchViewModel(
 
     private fun rerunSubmittedSearch() {
         val state = _uiState.value
-        if (state.submittedQuery == null) return
         executeSearch(
-            query = state.submittedQuery,
-            historyEntry =
             SearchHistoryEntry(
-                query = state.submittedQuery,
+                query = state.submittedQuery ?: return,
                 target = SearchTarget.POSTS,
                 categorySlug = state.selectedBoard,
                 sort = state.sort,
@@ -239,15 +231,10 @@ class SearchViewModel(
         )
     }
 
-    private fun executeSearch(
-        query: String,
-        historyEntry: SearchHistoryEntry?,
-    ) {
-        val normalized = query.trim()
+    private fun executeSearch(entry: SearchHistoryEntry) {
+        val normalized = entry.query.trim()
         if (normalized.isEmpty()) return
-        // The box is trimmed to what was actually searched, the way it used to be when the UiState
-        // held the text — otherwise a stray space stays visible next to results that ignored it.
-        if (this.query.text.toString() != normalized) this.query.setTextAndPlaceCursorAtEnd(normalized)
+        if (query.text.toString() != normalized) query.setTextAndPlaceCursorAtEnd(normalized)
         userJob?.cancel()
         _uiState.update {
             it.copy(
@@ -256,9 +243,7 @@ class SearchViewModel(
                 userLoadState = SearchLoadState.Idle,
             )
         }
-        historyEntry?.copy(query = normalized)?.let { entry ->
-            viewModelScope.launch { settings.addSearchHistory(entry) }
-        }
+        viewModelScope.launch { settings.addSearchHistory(entry) }
         if (_uiState.value.target == SearchTarget.POSTS) {
             startPostSearch(normalized)
         } else {
@@ -268,13 +253,6 @@ class SearchViewModel(
         }
     }
 
-    /**
-     * Re-submitting the same search does *not* clear the request first.
-     *
-     * Dropping to null and back used to be how the results were reset, but it tears down the pager
-     * and rebuilds it, and the rebuild re-requests page one. Emitting the request as-is lets
-     * [distinctUntilChanged] recognise it, keep the pager, and serve the cached page.
-     */
     private fun startPostSearch(query: String) {
         val state = _uiState.value
         postRequest.value = PostSearchRequest(query = query, board = state.selectedBoard, sort = state.sort)
