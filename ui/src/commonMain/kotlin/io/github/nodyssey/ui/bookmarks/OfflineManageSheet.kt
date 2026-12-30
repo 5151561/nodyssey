@@ -64,6 +64,7 @@ import io.github.nodyssey.ui.resources.offline_usage_summary_unknown
 import io.github.nodyssey.ui.resources.offline_usage_text
 import io.github.nodyssey.ui.resources.offline_wifi_only
 import io.github.nodyssey.ui.resources.offline_wifi_only_body
+import io.github.nodyssey.ui.resources.settings_save_failed
 import io.github.plaza.designsys.component.ChoiceRow
 import io.github.plaza.designsys.component.GroupedListItemSwitch
 import io.github.plaza.designsys.component.GroupedRow
@@ -92,6 +93,7 @@ internal fun OfflineManageSheet(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     sheetState: SheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden),
+    saveFailed: Boolean = false,
 ) {
     var pickingRetention by remember { mutableStateOf(false) }
     var confirmingClear by remember { mutableStateOf(false) }
@@ -103,6 +105,9 @@ internal fun OfflineManageSheet(
         title = stringResource(Res.string.offline_sheet_title),
         subtitle = stringResource(Res.string.offline_sheet_body),
     ) {
+        if (saveFailed) {
+            Text(stringResource(Res.string.settings_save_failed), color = MaterialTheme.colorScheme.error)
+        }
         OfflineManagePanel(
             usage = usage,
             settings = settings,

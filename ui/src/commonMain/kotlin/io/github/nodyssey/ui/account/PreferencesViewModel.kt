@@ -55,11 +55,11 @@ class PreferencesViewModel(
                 .onSuccess { fetched ->
                     // The account answered, so its values win over whatever the mirror still holds
                     // from the last session — this is the sync-down half of the mirror contract.
-                    settings.setHolidayTheme(fetched.holidayTheme)
+                    if (!settings.setHolidayTheme(fetched.holidayTheme)) return@onSuccess
                     val mirrored = settings.settings.first().hiddenHomeBoards
                     OPTIONAL_HOME_BOARD_SLUGS.forEach { slug ->
                         val hidden = slug in fetched.hiddenBoards
-                        if (hidden != (slug in mirrored)) settings.setHomeBoardHidden(slug, hidden)
+                        if (hidden != (slug in mirrored) && !settings.setHomeBoardHidden(slug, hidden)) return@onSuccess
                     }
                 }.onFailure { throwable ->
                     remote.update { it.copy(message = throwable.toAccountMessage()) }
@@ -69,7 +69,7 @@ class PreferencesViewModel(
 
     fun setHolidayTheme(enabled: Boolean) {
         viewModelScope.launch {
-            settings.setHolidayTheme(enabled)
+            if (!settings.setHolidayTheme(enabled)) return@launch
             pushRemote { account.setHolidayTheme(enabled) }
         }
     }
@@ -77,7 +77,7 @@ class PreferencesViewModel(
     fun setBoardHidden(slug: String, hidden: Boolean) {
         if (slug !in OPTIONAL_HOME_BOARD_SLUGS) return
         viewModelScope.launch {
-            settings.setHomeBoardHidden(slug, hidden)
+            if (!settings.setHomeBoardHidden(slug, hidden)) return@launch
             pushRemote { account.setHomeBoardHidden(slug, hidden) }
         }
     }

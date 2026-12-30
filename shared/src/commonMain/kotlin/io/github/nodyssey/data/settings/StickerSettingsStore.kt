@@ -22,6 +22,7 @@ import okio.IOException
  */
 class StickerSettingsStore internal constructor(
     private val dataStore: DataStore<Preferences>,
+    private val writes: SettingsWrites = SettingsWrites(),
 ) {
     private val preferences: Flow<Preferences> =
         dataStore.data.catch { throwable -> if (throwable is IOException) emit(emptyPreferences()) else throw throwable }
@@ -35,32 +36,52 @@ class StickerSettingsStore internal constructor(
         preferences
             .map { prefs ->
                 StickerGroupLayout(
-                    order = prefs[KEY_GROUP_ORDER]?.split('\n')?.filter { it.isNotEmpty() }.orEmpty(),
+                    order = prefs.groupOrder(),
                     hidden = prefs[KEY_GROUPS_HIDDEN].orEmpty(),
                 )
             }.distinctUntilChanged()
 
     suspend fun setCdn(cdn: StickerCdn) {
-        dataStore.edit { it[KEY_CDN] = cdn.id }
+        writes.save { dataStore.edit { it[KEY_CDN] = cdn.id } }
     }
 
-    suspend fun setCustomBase(base: String) {
-        dataStore.edit { it[KEY_CUSTOM] = base.trim() }
+    suspend fun selectCustomCdn(base: String): Boolean = writes.save {
+        dataStore.edit {
+            it[KEY_CUSTOM] = base.trim()
+            it[KEY_CDN] = StickerCdn.CUSTOM.id
+        }
     }
 
-    suspend fun setGroupOrder(keys: List<String>) {
+    suspend fun setGroupOrder(keys: List<String>): Boolean = writes.save {
         dataStore.edit { it[KEY_GROUP_ORDER] = keys.joinToString("\n") }
     }
 
     suspend fun setGroupHidden(
         key: String,
         hidden: Boolean,
-    ) {
+    ): Boolean = writes.save {
         dataStore.edit { prefs ->
             val current = prefs[KEY_GROUPS_HIDDEN].orEmpty()
             prefs[KEY_GROUPS_HIDDEN] = if (hidden) current + key else current - key
         }
     }
+
+    /** The import dialog reports partial success itself, so don't also queue a generic snackbar. */
+    internal suspend fun restoreGroupLayout(order: List<String>, hidden: List<String>): Boolean {
+        if (order.isEmpty() && hidden.isEmpty()) return true
+        return trySettingsWrite {
+            dataStore.edit { prefs ->
+                if (order.isNotEmpty() && prefs.groupOrder().isEmpty()) {
+                    prefs[KEY_GROUP_ORDER] = order.joinToString("\n")
+                }
+                if (hidden.isNotEmpty()) {
+                    prefs[KEY_GROUPS_HIDDEN] = prefs[KEY_GROUPS_HIDDEN].orEmpty() + hidden
+                }
+            }
+        }
+    }
+
+    private fun Preferences.groupOrder(): List<String> = this[KEY_GROUP_ORDER]?.split('\n')?.filter { it.isNotEmpty() }.orEmpty()
 
     private companion object {
         val KEY_CDN = stringPreferencesKey("sticker_cdn")

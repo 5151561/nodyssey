@@ -1579,6 +1579,7 @@
     <string name="sticker_backup_importing">正在匯入…</string>
     <string name="sticker_backup_not_backup">這不是表情備份</string>
     <string name="sticker_backup_imported">匯入了 %1$d 張表情、%2$d 組訂閱</string>
+    <string name="sticker_backup_layout_failed">匯入未全部完成。無法儲存群組版面，請稍後重新匯入。</string>
     <string name="sticker_backup_import_failed">%1$s 沒能重新訂閱</string>
     <string name="sticker_group_broken_banner">%1$d 張載入不出來，已排到最後</string>
     <string name="sticker_group_remove">移除</string>
@@ -1611,6 +1612,7 @@
     <string name="messages_scam_warning_low_level">對方等級較低（Lv.%1$d）。近期私訊詐騙頻發，請勿輕信先款、口令紅包或站外私聊交易，大額交易請務必使用論壇中介。</string>
     <string name="messages_scam_warning_new_account">對方註冊時間不足 100 天（%1$d 天）。近期私訊詐騙頻發，請勿輕信先款、口令紅包或站外私聊交易，大額交易請務必使用論壇中介。</string>
     <string name="messages_scam_caution_general">近期私訊詐騙頻發，高等級或老帳號亦可能存在被盜風險。請勿輕信先款、口令紅包或站外私聊交易，大額交易請務必使用論壇中介。</string>
+    <string name="settings_save_failed">無法儲存設定，請稍後再試。</string>
     <string name="theme_pack_title">整套主題</string>
     <string name="theme_pack_plaza">Plaza 經典</string>
     <string name="theme_pack_plaza_caption">石墨青 · 柔和圓角 · 經典卡片</string>

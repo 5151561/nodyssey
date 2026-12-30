@@ -359,10 +359,11 @@ class StickerLibrary(
             }
         }
 
-        val layout = settingsStore.groupLayout.first()
-        if (layout.order.isEmpty() && backup.order.isNotEmpty()) settingsStore.setGroupOrder(backup.order)
-        backup.hidden.filter { parseFolderGroupKey(it) == null }.forEach { settingsStore.setGroupHidden(it, true) }
-        return StickerImportResult(stickers = fresh.size, folders = folders, failedRepos = failed)
+        val restored = settingsStore.restoreGroupLayout(
+            order = backup.order,
+            hidden = backup.hidden.filter { parseFolderGroupKey(it) == null },
+        )
+        return StickerImportResult(stickers = fresh.size, folders = folders, failedRepos = failed, layoutRestoreFailed = !restored)
     }
 
     // ---- GitHub 订阅 ------------------------------------------------------------------------------
@@ -380,7 +381,7 @@ class StickerLibrary(
 
     suspend fun setCdn(cdn: StickerCdn) = settingsStore.setCdn(cdn)
 
-    suspend fun setCustomCdnBase(base: String) = settingsStore.setCustomBase(base)
+    suspend fun selectCustomCdn(base: String) = settingsStore.selectCustomCdn(base)
 
     val subscriptions: Flow<List<StickerSubscription>> =
         combine(dao.observeRepos(), dao.observeFolders()) { repos, folders ->

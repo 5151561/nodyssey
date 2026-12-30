@@ -372,6 +372,7 @@ fun BookmarksScreen(
         OfflineManageSheet(
             usage = state.usage,
             settings = state.offlineSettings,
+            saveFailed = state.offlineSettingsSaveFailed,
             onSettingsChange = onOfflineSettings,
             onClear = onClearOffline,
             onDismiss = { managing = false },

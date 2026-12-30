@@ -48,6 +48,7 @@ data class ReportCompareEntry(
  */
 class ReportCompareStore internal constructor(
     private val dataStore: DataStore<Preferences>,
+    private val writes: SettingsWrites,
 ) {
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -64,16 +65,20 @@ class ReportCompareStore internal constructor(
      * asking to compare *it*, and the one set aside longest ago is the one least likely to matter.
      */
     suspend fun add(entry: ReportCompareEntry) {
-        dataStore.edit { preferences ->
-            val current = decode(preferences[KEY])
-            if (current.any { it.isSameAs(entry) }) return@edit
-            preferences[KEY] = json.encodeToString((current + entry).takeLast(MAX_ENTRIES))
+        writes.save {
+            dataStore.edit { preferences ->
+                val current = decode(preferences[KEY])
+                if (current.any { it.isSameAs(entry) }) return@edit
+                preferences[KEY] = json.encodeToString((current + entry).takeLast(MAX_ENTRIES))
+            }
         }
     }
 
     suspend fun remove(entry: ReportCompareEntry) {
-        dataStore.edit { preferences ->
-            preferences[KEY] = json.encodeToString(decode(preferences[KEY]).filterNot { it.isSameAs(entry) })
+        writes.save {
+            dataStore.edit { preferences ->
+                preferences[KEY] = json.encodeToString(decode(preferences[KEY]).filterNot { it.isSameAs(entry) })
+            }
         }
     }
 

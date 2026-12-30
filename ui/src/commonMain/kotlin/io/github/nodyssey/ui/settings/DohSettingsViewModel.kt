@@ -20,10 +20,12 @@ import io.github.nodyssey.data.dns.dohServerProblem
 import io.github.nodyssey.data.dns.nextCustomId
 import io.github.nodyssey.data.dns.parseBootstrapAddresses
 import io.github.nodyssey.data.dns.problem
+import io.github.nodyssey.data.settings.trySettingsWrite
 import io.github.nodyssey.ui.account.AccountMessage
 import io.github.nodyssey.ui.account.toAccountMessage
 import io.github.nodyssey.ui.resources.Res
 import io.github.nodyssey.ui.resources.doh_saved
+import io.github.nodyssey.ui.resources.settings_save_failed
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -66,10 +68,13 @@ class DohSettingsViewModel(
 
     private val ordered = capabilities.triesServersInOrder
 
+    private var savedEnabled = false
+
     init {
         settings.config
             .take(1)
             .onEach { config ->
+                savedEnabled = config.enabled
                 _uiState.update {
                     it.copy(
                         enabled = config.enabled,
@@ -84,7 +89,13 @@ class DohSettingsViewModel(
     /** The one control here that is not part of the draft — see the class KDoc. */
     fun setEnabled(value: Boolean) {
         _uiState.update { it.copy(enabled = value, problem = null, testFailure = null, resolution = null) }
-        viewModelScope.launch { settings.setEnabled(value) }
+        viewModelScope.launch {
+            if (trySettingsWrite { settings.setEnabled(value) }) {
+                savedEnabled = value
+            } else {
+                _uiState.update { it.copy(enabled = savedEnabled, message = AccountMessage.Info(Res.string.settings_save_failed)) }
+            }
+        }
     }
 
     /**
@@ -189,10 +200,19 @@ class DohSettingsViewModel(
     fun setFallbackToSystem(value: Boolean) =
         _uiState.update { it.copy(fallbackToSystem = value, testFailure = null) }
 
+    private suspend fun saveConfig(config: DohConfig): Boolean {
+        if (!trySettingsWrite { settings.save(config) }) {
+            _uiState.update { it.copy(message = AccountMessage.Info(Res.string.settings_save_failed)) }
+            return false
+        }
+        savedEnabled = config.enabled
+        return true
+    }
+
     fun save() {
         val config = validated() ?: return
         viewModelScope.launch {
-            settings.save(config)
+            if (!saveConfig(config)) return@launch
             _uiState.update { it.copy(message = AccountMessage.Info(Res.string.doh_saved)) }
         }
     }
@@ -200,7 +220,7 @@ class DohSettingsViewModel(
     fun test() {
         val config = validated() ?: return
         viewModelScope.launch {
-            settings.save(config)
+            if (!saveConfig(config)) return@launch
             _uiState.update { it.copy(testing = true, testFailure = null, resolution = null) }
             tester
                 .resolve()

@@ -1587,6 +1587,7 @@
     <string name="sticker_backup_importing">Importing…</string>
     <string name="sticker_backup_not_backup">That is not a sticker backup</string>
     <string name="sticker_backup_imported">Imported %1$d stickers and %2$d subscribed folders</string>
+    <string name="sticker_backup_layout_failed">Import incomplete. Couldn’t save the group layout. Try importing again later.</string>
     <string name="sticker_backup_import_failed">Could not subscribe again: %1$s</string>
     <string name="sticker_group_broken_banner">%1$d won\'t load — moved to the end</string>
     <string name="sticker_group_remove">Remove</string>
@@ -1619,6 +1620,7 @@
     <string name="messages_scam_warning_low_level">This account has a low level (Lv.%1$d). Private message scams are common — avoid advance payments, off-site chats, or unverified transfers, and use an official forum escrow for large trades.</string>
     <string name="messages_scam_warning_new_account">This account registered less than 100 days ago (%1$d d). Private message scams are common — avoid advance payments, off-site chats, or unverified transfers, and use an official forum escrow for large trades.</string>
     <string name="messages_scam_caution_general">Private message scams are common, and even high-level or older accounts may be compromised. Avoid advance payments, off-site chats, or unverified transfers, and use an official forum escrow for large trades.</string>
+    <string name="settings_save_failed">Couldn’t save settings. Try again later.</string>
     <string name="theme_pack_title">Theme pack</string>
     <string name="theme_pack_plaza">Plaza Classic</string>
     <string name="theme_pack_plaza_caption">Graphite teal · soft corners · classic cards</string>

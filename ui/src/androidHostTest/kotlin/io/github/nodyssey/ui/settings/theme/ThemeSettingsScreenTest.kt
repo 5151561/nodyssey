@@ -159,7 +159,7 @@ class ThemeSettingsScreenTest {
                     onBack = {},
                     onColorSourceChange = {},
                     onPresetSelected = {},
-                    onCustomSeedSelected = {},
+                    onCustomSeedSelected = { _, _, _ -> },
                     onPaletteStyleChange = onPaletteStyleChange,
                     onSaveTheme = { _, _ -> },
                     onDeleteTheme = {},

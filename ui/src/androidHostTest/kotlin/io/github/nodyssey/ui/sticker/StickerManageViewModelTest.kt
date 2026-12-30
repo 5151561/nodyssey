@@ -93,7 +93,8 @@ class StickerManageViewModelTest {
     fun `the custom CDN is measured when the page opens`() =
         runTest(dispatcher) {
             val settings = testSettingsRepository(backgroundScope)
-            settings.stickerSettings.setCustomBase("https://cdn.example/gh/")
+            settings.stickerSettings.selectCustomCdn("https://cdn.example/gh/")
+            settings.stickerSettings.setCdn(StickerCdn.JSDELIVR)
             val library = library(settings)
             library.subscribeOne()
             // Nothing collects the ViewModel's flows yet: measuring is the first thing the page does.

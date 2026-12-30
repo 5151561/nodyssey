@@ -103,6 +103,7 @@ import io.github.nodyssey.ui.resources.sticker_backup_import_note
 import io.github.nodyssey.ui.resources.sticker_backup_import_title
 import io.github.nodyssey.ui.resources.sticker_backup_imported
 import io.github.nodyssey.ui.resources.sticker_backup_importing
+import io.github.nodyssey.ui.resources.sticker_backup_layout_failed
 import io.github.nodyssey.ui.resources.sticker_backup_not_backup
 import io.github.nodyssey.ui.resources.sticker_backup_pick_file
 import io.github.nodyssey.ui.resources.sticker_backup_save_failed
@@ -912,6 +913,12 @@ private fun ImportDialog(
                     if (outcome == ImportOutcome.Running) Text(stringResource(Res.string.sticker_backup_importing))
                 } else {
                     Text(stringResource(Res.string.sticker_backup_imported, done.result.stickers, done.result.folders))
+                    if (done.result.layoutRestoreFailed) {
+                        Text(
+                            stringResource(Res.string.sticker_backup_layout_failed),
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
                     if (done.result.failedRepos.isNotEmpty()) {
                         Text(
                             stringResource(

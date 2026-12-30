@@ -77,8 +77,7 @@ class ReadHistoryViewModel(
      */
     fun setLimit(limit: Int) {
         viewModelScope.launch {
-            settings.setReadHistoryLimit(limit)
-            repository.trimReadHistory()
+            if (settings.setReadHistoryLimit(limit)) repository.trimReadHistory()
         }
     }
 

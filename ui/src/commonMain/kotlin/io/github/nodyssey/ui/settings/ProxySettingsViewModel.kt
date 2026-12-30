@@ -13,12 +13,14 @@ import io.github.nodyssey.data.proxy.ProxyScope
 import io.github.nodyssey.data.proxy.ProxySettings
 import io.github.nodyssey.data.proxy.ProxyType
 import io.github.nodyssey.data.proxy.problem
+import io.github.nodyssey.data.settings.trySettingsWrite
 import io.github.nodyssey.di.AppContainer
 import io.github.nodyssey.ui.account.AccountMessage
 import io.github.nodyssey.ui.account.toAccountMessage
 import io.github.nodyssey.ui.resources.Res
 import io.github.nodyssey.ui.resources.proxy_saved
 import io.github.nodyssey.ui.resources.proxy_test_success
+import io.github.nodyssey.ui.resources.settings_save_failed
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -47,10 +49,13 @@ class ProxySettingsViewModel(
     private val _uiState = MutableStateFlow(ProxySettingsUiState())
     val uiState: StateFlow<ProxySettingsUiState> = _uiState.asStateFlow()
 
+    private var savedEnabled = false
+
     init {
         settings.config
             .take(1)
             .onEach { config ->
+                savedEnabled = config.enabled
                 _uiState.update {
                     it.copy(
                         enabled = config.enabled,
@@ -74,7 +79,13 @@ class ProxySettingsViewModel(
      */
     fun setEnabled(value: Boolean) {
         _uiState.update { it.copy(enabled = value, problem = null, testFailure = null) }
-        viewModelScope.launch { settings.setEnabled(value) }
+        viewModelScope.launch {
+            if (trySettingsWrite { settings.setEnabled(value) }) {
+                savedEnabled = value
+            } else {
+                _uiState.update { it.copy(enabled = savedEnabled, message = AccountMessage.Info(Res.string.settings_save_failed)) }
+            }
+        }
     }
 
     fun setType(value: ProxyType) =
@@ -104,10 +115,19 @@ class ProxySettingsViewModel(
 
     fun updatePassword(value: String) = _uiState.update { it.copy(passwordInput = value, testFailure = null) }
 
+    private suspend fun saveConfig(config: ProxyConfig): Boolean {
+        if (!trySettingsWrite { settings.save(config) }) {
+            _uiState.update { it.copy(message = AccountMessage.Info(Res.string.settings_save_failed)) }
+            return false
+        }
+        savedEnabled = config.enabled
+        return true
+    }
+
     fun save() {
         val config = validated() ?: return
         viewModelScope.launch {
-            settings.save(config)
+            if (!saveConfig(config)) return@launch
             _uiState.update { it.copy(message = AccountMessage.Info(Res.string.proxy_saved)) }
         }
     }
@@ -115,7 +135,7 @@ class ProxySettingsViewModel(
     fun test() {
         val config = validated() ?: return
         viewModelScope.launch {
-            settings.save(config)
+            if (!saveConfig(config)) return@launch
             _uiState.update { it.copy(testing = true, testFailure = null) }
             tester.test()
                 .onSuccess {

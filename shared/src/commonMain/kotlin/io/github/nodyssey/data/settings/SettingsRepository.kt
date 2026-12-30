@@ -1,6 +1,7 @@
 package io.github.nodyssey.data.settings
 
 import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -48,11 +49,16 @@ class SettingsRepository(
 ) : UpdateCheckStore {
     private val json = Json { ignoreUnknownKeys = true }
 
+    private val writes = SettingsWrites()
+    val writeFailed: StateFlow<Boolean> = writes.pendingFailure
+
+    fun acknowledgeWriteFailure() = writes.acknowledge()
+
     /** 测评对比's basket, kept in this same store; see [ReportCompareStore]. */
-    val reportCompare: ReportCompareStore = ReportCompareStore(dataStore)
+    val reportCompare: ReportCompareStore = ReportCompareStore(dataStore, writes)
 
     /** 表情管理's settings — CDN choice, group order — kept in this same store; see [StickerSettingsStore]. */
-    val stickerSettings: StickerSettingsStore = StickerSettingsStore(dataStore)
+    val stickerSettings: StickerSettingsStore = StickerSettingsStore(dataStore, writes)
 
     val settings: Flow<UserSettings> = dataStore.data
         // A corrupt or unreadable store must not take the app down; fall back to defaults.
@@ -172,7 +178,8 @@ class SettingsRepository(
         it[KEY_PERSONAL_PALETTE] = true
     }
 
-    suspend fun selectCustomSeed(argb: Int) = edit {
+    suspend fun selectCustomSeed(argb: Int, name: String? = null, replacing: Int? = null) = edit {
+        if (name != null) it.saveTheme(name, argb, replacing)
         it[KEY_SEED_COLOR] = argb
         it[KEY_COLOR_SOURCE] = ColorSource.CUSTOM.name
         it[KEY_PERSONAL_PALETTE] = true
@@ -235,16 +242,14 @@ class SettingsRepository(
      * Keyed on the colour rather than on the name: two entries the reader cannot tell apart in the
      * chip row is the failure mode, and a name is what they would rename to tell them apart.
      */
-    suspend fun saveTheme(name: String, argb: Int) =
-        edit { preferences ->
-            val existing = decodeSavedThemes(preferences[KEY_SAVED_THEMES])
-            val without = existing.filterNot { it.color == argb }
-            preferences[KEY_SAVED_THEMES] =
-                json.encodeToString(
-                    (without + SavedTheme(name = name.trim(), color = argb))
-                        .takeLast(MAX_SAVED_THEMES),
-                )
-        }
+    suspend fun saveTheme(name: String, argb: Int) = edit { it.saveTheme(name, argb) }
+
+    private fun MutablePreferences.saveTheme(name: String, argb: Int, replacing: Int? = null) {
+        val retained = decodeSavedThemes(this[KEY_SAVED_THEMES]).filterNot { it.color == argb || it.color == replacing }
+        this[KEY_SAVED_THEMES] = json.encodeToString(
+            (retained + SavedTheme(name = name.trim(), color = argb)).takeLast(MAX_SAVED_THEMES),
+        )
+    }
 
     suspend fun deleteSavedTheme(argb: Int) =
         edit { preferences ->
@@ -260,7 +265,7 @@ class SettingsRepository(
     }
 
     suspend fun setFontScale(scale: Float) =
-        edit { it[KEY_FONT_SCALE] = scale.coerceIn(MIN_FONT_SCALE, MAX_FONT_SCALE) }
+        tryEdit { it[KEY_FONT_SCALE] = scale.coerceIn(MIN_FONT_SCALE, MAX_FONT_SCALE) }
 
     /** 单手模式; see [UserSettings.oneHandMode] for what switching it off costs and buys. */
     suspend fun setOneHandMode(enabled: Boolean) = edit { it[KEY_ONE_HAND_MODE] = enabled }
@@ -286,7 +291,7 @@ class SettingsRepository(
 
     /** The side of that square, in sp. Only read while 表情统一缩限 is on. */
     suspend fun setStickerSize(sizeSp: Int) =
-        edit { it[KEY_STICKER_SIZE] = sizeSp.coerceIn(MIN_STICKER_SIZE_SP, MAX_STICKER_SIZE_SP) }
+        tryEdit { it[KEY_STICKER_SIZE] = sizeSp.coerceIn(MIN_STICKER_SIZE_SP, MAX_STICKER_SIZE_SP) }
 
     suspend fun setImagesOnWifiOnly(enabled: Boolean) = edit { it[KEY_IMAGES_WIFI_ONLY] = enabled }
 
@@ -331,7 +336,7 @@ class SettingsRepository(
 
     /** 接收 dev 版更新; see [UserSettings.updateDevChannel] for what the user is agreeing to. */
     suspend fun setUpdateDevChannel(enabled: Boolean) =
-        edit { it[KEY_UPDATE_DEV_CHANNEL] = enabled }
+        tryEdit { it[KEY_UPDATE_DEV_CHANNEL] = enabled }
 
     suspend fun setNotificationsEnabled(enabled: Boolean) =
         edit { it[KEY_NOTIFICATIONS_ENABLED] = enabled }
@@ -363,7 +368,10 @@ class SettingsRepository(
      */
     suspend fun keywordAlertBaseline(): Long? = preferences()[KEY_ALERT_LAST_POST_ID]
 
-    suspend fun setKeywordAlertBaseline(postId: Long) = edit { it[KEY_ALERT_LAST_POST_ID] = postId }
+    // Worker checkpoints must still propagate failures to the worker and sign-out cleanup.
+    suspend fun setKeywordAlertBaseline(postId: Long) {
+        dataStore.edit { it[KEY_ALERT_LAST_POST_ID] = postId }
+    }
 
     /**
      * How long 浏览历史 remembers. Anything outside [READ_HISTORY_LIMIT_CHOICES] is refused rather
@@ -379,7 +387,7 @@ class SettingsRepository(
      * caller — see [io.github.nodyssey.data.PostRepository.trimReadHistory].
      */
     suspend fun setReadHistoryLimit(limit: Int) =
-        edit {
+        tryEdit {
             it[KEY_READ_HISTORY_LIMIT] =
                 if (limit in READ_HISTORY_LIMIT_CHOICES) limit else DEFAULT_READ_HISTORY_LIMIT
         }
@@ -387,7 +395,7 @@ class SettingsRepository(
     suspend fun addSearchHistory(entry: SearchHistoryEntry) {
         val normalized = entry.copy(query = entry.query.trim())
         if (normalized.query.isEmpty()) return
-        dataStore.edit { preferences ->
+        edit { preferences ->
             val history = decodeSearchHistory(preferences)
             preferences[KEY_SEARCH_HISTORY] =
                 json.encodeToString(
@@ -399,7 +407,7 @@ class SettingsRepository(
     }
 
     suspend fun removeSearchHistory(entry: SearchHistoryEntry) {
-        dataStore.edit { preferences ->
+        edit { preferences ->
             preferences[KEY_SEARCH_HISTORY] =
                 json.encodeToString(
                     decodeSearchHistory(preferences)
@@ -410,7 +418,7 @@ class SettingsRepository(
     }
 
     suspend fun clearSearchHistory(target: SearchTarget) {
-        dataStore.edit { preferences ->
+        edit { preferences ->
             preferences[KEY_SEARCH_HISTORY] =
                 json.encodeToString(
                     decodeSearchHistory(preferences)
@@ -430,9 +438,9 @@ class SettingsRepository(
      * [OPTIONAL_HOME_BOARD_SLUGS] is refused here and filtered on read, so the store can never hide
      * a board the site would show.
      */
-    suspend fun setHomeBoardHidden(slug: String, hidden: Boolean) {
-        if (slug !in OPTIONAL_HOME_BOARD_SLUGS) return
-        dataStore.edit { preferences ->
+    suspend fun setHomeBoardHidden(slug: String, hidden: Boolean): Boolean {
+        if (slug !in OPTIONAL_HOME_BOARD_SLUGS) return false
+        return tryEdit { preferences ->
             val current = decodeValues(preferences[KEY_HIDDEN_HOME_BOARDS]).toSet()
             val next = if (hidden) current + slug else current - slug
             if (next.isEmpty()) {
@@ -459,7 +467,7 @@ class SettingsRepository(
         order: List<String>,
         disabled: Set<String>,
     ) {
-        dataStore.edit { preferences ->
+        edit { preferences ->
             if (order.isEmpty()) {
                 preferences.remove(KEY_HOME_BOARD_ORDER)
             } else {
@@ -499,12 +507,12 @@ class SettingsRepository(
     }
 
     /** Local mirror of the site's Remote 启用节日主题 switch; the sync authority is the account. */
-    suspend fun setHolidayTheme(enabled: Boolean) = edit { it[KEY_HOLIDAY_THEME] = enabled }
+    suspend fun setHolidayTheme(enabled: Boolean) = tryEdit { it[KEY_HOLIDAY_THEME] = enabled }
 
     /** Most-recently-scoped board, kept at the top of the range sheet. Null — the whole site — is not a board. */
     suspend fun recordRecentBoard(slug: String?) {
         if (slug.isNullOrBlank()) return
-        dataStore.edit { preferences ->
+        edit { preferences ->
             val recent = decodeValues(preferences[KEY_RECENT_BOARDS])
             preferences[KEY_RECENT_BOARDS] =
                 encodeValues(listOf(slug) + recent.filterNot { it == slug }, MAX_RECENT_BOARDS)
@@ -525,8 +533,8 @@ class SettingsRepository(
         )
     }
 
-    suspend fun setNotificationSeenCounts(counts: NotificationCounts) =
-        edit {
+    suspend fun setNotificationSeenCounts(counts: NotificationCounts) {
+        dataStore.edit {
             it[KEY_SEEN_REPLIES] = counts.replies
             it[KEY_SEEN_MENTIONS] = counts.mentions
             it[KEY_SEEN_MESSAGES] = counts.messages
@@ -535,6 +543,7 @@ class SettingsRepository(
             // pairs among them would make the next run read a merge as an arrival.
             it[KEY_SEEN_OVERLAP] = counts.overlap
         }
+    }
 
     /**
      * The last answer GitHub gave about a newer build — bookkeeping like [notificationSeenCounts],
@@ -590,9 +599,12 @@ class SettingsRepository(
             .catch { throwable -> if (throwable is IOException) emit(emptyPreferences()) else throw throwable }
             .first()
 
-    private suspend fun edit(block: (androidx.datastore.preferences.core.MutablePreferences) -> Unit) {
-        dataStore.edit(block)
+    private suspend fun edit(block: (MutablePreferences) -> Unit) {
+        tryEdit(block)
     }
+
+    private suspend fun tryEdit(block: (MutablePreferences) -> Unit): Boolean =
+        writes.save { dataStore.edit(block) }
 
     private fun emptyPreferences() = androidx.datastore.preferences.core.emptyPreferences()
 

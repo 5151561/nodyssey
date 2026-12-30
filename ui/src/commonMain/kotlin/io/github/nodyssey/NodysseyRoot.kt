@@ -1,8 +1,12 @@
 package io.github.nodyssey
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -10,10 +14,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.nodyssey.data.settings.SettingsRepository
 import io.github.nodyssey.data.settings.UserSettings
 import io.github.nodyssey.di.AppContainer
 import io.github.nodyssey.ui.common.LocalAppName
@@ -25,6 +31,8 @@ import io.github.nodyssey.ui.compare.rememberReportCompareBasket
 import io.github.nodyssey.ui.composer.LocalImageHostRepositoryProvider
 import io.github.nodyssey.ui.navigation.TopLevelDestination
 import io.github.nodyssey.ui.onboarding.OnboardingScreen
+import io.github.nodyssey.ui.resources.Res
+import io.github.nodyssey.ui.resources.settings_save_failed
 import io.github.nodyssey.ui.richtext.LocalReportFormat
 import io.github.nodyssey.ui.settings.ApplyAppLanguage
 import io.github.nodyssey.ui.settings.ProvideAppLanguage
@@ -38,6 +46,7 @@ import io.github.plaza.designsys.richtext.DismissTextSelectionOnTap
 import io.github.plaza.designsys.richtext.LocalStickerSizing
 import io.github.plaza.designsys.richtext.StickerSizing
 import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.stringResource
 
 /**
  * Everything the app draws, from the theme down.
@@ -210,12 +219,28 @@ internal fun NodysseyChrome(
                     ) {
                         // A post body turns up on six screens, and a selection in any of them should go
                         // when the reader taps somewhere else — not only somewhere inside that body.
-                        DismissTextSelectionOnTap {
-                            content(storedSettings)
+                        Box {
+                            DismissTextSelectionOnTap {
+                                content(storedSettings)
+                            }
+                            SettingsWriteFeedback(container.settingsRepository)
                         }
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun BoxScope.SettingsWriteFeedback(settings: SettingsRepository) {
+    val failed by settings.writeFailed.collectAsStateWithLifecycle()
+    if (!failed) return
+    val host = remember { SnackbarHostState() }
+    val message = stringResource(Res.string.settings_save_failed)
+    LaunchedEffect(settings, message) {
+        host.showSnackbar(message)
+        settings.acknowledgeWriteFailure()
+    }
+    SnackbarHost(host, Modifier.align(Alignment.BottomCenter).safeDrawingPadding())
 }

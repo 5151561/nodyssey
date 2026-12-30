@@ -15,6 +15,7 @@ import io.github.nodyssey.data.OfflineUsage
 import io.github.nodyssey.data.PostRepository
 import io.github.nodyssey.data.SpacePost
 import io.github.nodyssey.data.UserSpaceRepository
+import io.github.nodyssey.data.settings.trySettingsWrite
 import io.github.nodyssey.di.AppContainer
 import io.github.nodyssey.ui.postlist.toSiteError
 import io.github.plaza.core.net.SiteError
@@ -94,6 +95,7 @@ data class BookmarksUiState(
     val selectionEstimateBytes: Long? = null,
     val usage: OfflineUsage = OfflineUsage(),
     val offlineSettings: OfflineSettings = OfflineSettings(),
+    val offlineSettingsSaveFailed: Boolean = false,
 ) {
     /**
      * The full-screen spinner, which is only honest while there is nothing at all to show.
@@ -378,7 +380,10 @@ class BookmarksViewModel(
     }
 
     fun updateOfflineSettings(settings: OfflineSettings) {
-        viewModelScope.launch { offline.updateSettings(settings) }
+        viewModelScope.launch {
+            val saved = trySettingsWrite { offline.updateSettings(settings) }
+            _uiState.update { it.copy(offlineSettingsSaveFailed = !saved) }
+        }
     }
 
     fun clearOffline() {

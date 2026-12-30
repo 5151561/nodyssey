@@ -88,8 +88,9 @@ class StickerManageViewModel(
     fun dragEnd() {
         val order = dragOrder.value ?: return
         viewModelScope.launch {
-            library.reorderGroups(order)
-            stored.first { list -> list.map { it.key }.hasOrder(order) }
+            if (library.reorderGroups(order)) {
+                stored.first { list -> list.map { it.key }.hasOrder(order) }
+            }
             // A drag started meanwhile is building its own order; that one is not ours to drop.
             dragOrder.compareAndSet(order, null)
         }
@@ -188,9 +189,7 @@ class StickerManageViewModel(
 
     fun setCustomCdn(base: String) {
         viewModelScope.launch {
-            library.setCustomCdnBase(base)
-            library.setCdn(StickerCdn.CUSTOM)
-            measureCdns()
+            if (library.selectCustomCdn(base)) measureCdns()
         }
     }
 

@@ -29,9 +29,11 @@ import io.github.plaza.core.AppVersion
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 class SettingsViewModel(
@@ -49,6 +51,10 @@ class SettingsViewModel(
     /** See [SettingsUiState.hasNetworkCheck] — a fact about the platform, fixed for the process. */
     private val hasNetworkCheck: Boolean,
 ) : ViewModel() {
+    // A rejected drag produces no settings emission, so reset the local slider previews explicitly.
+    private val sliderReset = MutableStateFlow(0)
+    val sliderResetKey = sliderReset.asStateFlow()
+
     private val clearingCache = MutableStateFlow(false)
 
     /** Null until the first measurement lands; walking the cache directory is not instant. */
@@ -151,7 +157,7 @@ class SettingsViewModel(
     }
 
     fun setFontScale(value: Float) {
-        viewModelScope.launch { settings.setFontScale(value) }
+        viewModelScope.launch { if (!settings.setFontScale(value)) sliderReset.update { it + 1 } }
     }
 
     fun setStickerUniformSize(value: Boolean) {
@@ -159,7 +165,7 @@ class SettingsViewModel(
     }
 
     fun setStickerSize(value: Int) {
-        viewModelScope.launch { settings.setStickerSize(value) }
+        viewModelScope.launch { if (!settings.setStickerSize(value)) sliderReset.update { it + 1 } }
     }
 
     fun setImagesOnWifiOnly(value: Boolean) {
@@ -190,8 +196,7 @@ class SettingsViewModel(
      */
     fun setUpdateDevChannel(value: Boolean) {
         viewModelScope.launch {
-            settings.setUpdateDevChannel(value)
-            updates.check(force = true)
+            if (settings.setUpdateDevChannel(value)) updates.check(force = true)
         }
     }
 

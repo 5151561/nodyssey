@@ -159,12 +159,14 @@ fun SettingsRoute(
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val sliderResetKey by viewModel.sliderResetKey.collectAsStateWithLifecycle()
     // Read here rather than in the ViewModel: it is a fact about the system's settings, not about
     // this app's, and it changes while the user is away on a screen we do not own.
     val appLinkHandlingEnabled = rememberAppLinkHandlingEnabled()
     val openAppLinkSettings = rememberAppLinkSettingsLauncher()
     SettingsScreen(
         state = state,
+        sliderResetKey = sliderResetKey,
         appLinkHandlingEnabled = appLinkHandlingEnabled,
         onOpenAppLinkSettings = openAppLinkSettings,
         onBack = onBack,
@@ -236,13 +238,14 @@ fun SettingsScreen(
     onPredictiveBackChange: ((Boolean) -> Unit)? = null,
     /** Null hides 识别剪贴板中的帖子: a platform where reading the clipboard costs a prompt each time. */
     onClipboardPostPromptChange: ((Boolean) -> Unit)? = null,
+    sliderResetKey: Int = 0,
 ) {
-    var bodyFontSize by remember(state.settings.fontScale) {
+    var bodyFontSize by remember(state.settings.fontScale, sliderResetKey) {
         mutableFloatStateOf(fontScaleToBodySize(state.settings.fontScale))
     }
     // Dragging is local and only the released value is stored, the same deal the font slider has:
     // a write per frame would push a settings emission through every open post body.
-    var stickerSize by remember(state.settings.stickerSize) {
+    var stickerSize by remember(state.settings.stickerSize, sliderResetKey) {
         mutableFloatStateOf(state.settings.stickerSize.toFloat())
     }
     val appBarState = rememberOneHandAppBarState()

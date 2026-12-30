@@ -6,6 +6,9 @@ import io.github.nodyssey.data.proxy.ProxyConnectionFailure
 import io.github.nodyssey.data.proxy.ProxyConnectionTester
 import io.github.nodyssey.data.proxy.ProxyScope
 import io.github.nodyssey.data.proxy.ProxySettings
+import io.github.nodyssey.ui.account.AccountMessage
+import io.github.nodyssey.ui.resources.Res
+import io.github.nodyssey.ui.resources.settings_save_failed
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -119,6 +122,30 @@ class ProxySettingsViewModelTest {
         assertEquals(0, tester.calls)
     }
 
+    @Test
+    fun `a failed switch restores the saved value and a failed save never tests the old proxy`() = runTest(dispatcher) {
+        settings.saved.value = ProxyConfig(enabled = true, host = "127.0.0.1", port = 7890)
+        val viewModel = ProxySettingsViewModel(settings, tester)
+        advanceUntilIdle()
+        settings.failWrites = true
+        viewModel.setEnabled(false)
+        advanceUntilIdle()
+        assertEquals(true, viewModel.uiState.value.enabled)
+        assertEquals(AccountMessage.Info(Res.string.settings_save_failed), viewModel.uiState.value.message)
+
+        viewModel.updateHost("10.0.0.2")
+        viewModel.test()
+        advanceUntilIdle()
+        assertEquals(0, tester.calls)
+        assertEquals("10.0.0.2", viewModel.uiState.value.hostInput)
+        assertEquals("127.0.0.1", settings.saved.value.host)
+        settings.failWrites = false
+        viewModel.test()
+        advanceUntilIdle()
+        assertEquals(1, tester.calls)
+        assertEquals("10.0.0.2", settings.saved.value.host)
+    }
+
     /** 测试连接 goes through the client the forum uses, so it has to save before it can mean anything. */
     @Test
     fun `测试连接 saves first, then reports what the round trip said`() = runTest(dispatcher) {
@@ -160,14 +187,17 @@ class ProxySettingsViewModelTest {
 
 private class FakeProxySettings : ProxySettings {
     val saved = MutableStateFlow(ProxyConfig())
+    var failWrites = false
 
     override val config: Flow<ProxyConfig> = saved
 
     override suspend fun save(config: ProxyConfig) {
+        if (failWrites) throw java.io.IOException("disk full")
         saved.value = config
     }
 
     override suspend fun setEnabled(enabled: Boolean) {
+        if (failWrites) throw java.io.IOException("disk full")
         saved.value = saved.value.copy(enabled = enabled)
     }
 }

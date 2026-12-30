@@ -1854,6 +1854,7 @@
     <string name="sticker_backup_importing">正在导入…</string>
     <string name="sticker_backup_not_backup">这不是表情备份</string>
     <string name="sticker_backup_imported">导入了 %1$d 张表情、%2$d 组订阅</string>
+    <string name="sticker_backup_layout_failed">导入未全部完成。分组布局未能保存，请稍后重新导入。</string>
     <string name="sticker_backup_import_failed">%1$s 没能重新订阅</string>
     <string name="sticker_group_broken_banner">%1$d 张加载不出来，已排到最后</string>
     <string name="sticker_group_remove">移除</string>
@@ -1886,6 +1887,7 @@
     <string name="messages_scam_warning_low_level">对方等级较低（Lv.%1$d）。近期私信诈骗频发，请勿轻信先款、口令红包或站外私聊交易，大额交易请务必使用论坛中介。</string>
     <string name="messages_scam_warning_new_account">对方注册时间不足 100 天（%1$d 天）。近期私信诈骗频发，请勿轻信先款、口令红包或站外私聊交易，大额交易请务必使用论坛中介。</string>
     <string name="messages_scam_caution_general">近期私信诈骗频发，高等级或老账号亦可能存在被盗风险。请勿轻信先款、口令红包或站外私聊交易，大额交易请务必使用论坛中介。</string>
+    <string name="settings_save_failed">设置未能保存，请稍后重试。</string>
     <string name="theme_pack_title">整套主题</string>
     <string name="theme_pack_plaza">Plaza 经典</string>
     <string name="theme_pack_plaza_caption">石墨青 · 柔和圆角 · 经典卡片</string>

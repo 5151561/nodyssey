@@ -53,4 +53,5 @@ data class StickerImportResult(
     val stickers: Int,
     val folders: Int,
     val failedRepos: List<String>,
+    val layoutRestoreFailed: Boolean,
 )

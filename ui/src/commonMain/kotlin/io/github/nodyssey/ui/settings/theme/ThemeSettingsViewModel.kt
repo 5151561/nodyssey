@@ -45,8 +45,8 @@ class ThemeSettingsViewModel(
         viewModelScope.launch { settings.selectPresetColor(id) }
     }
 
-    fun selectCustomSeed(argb: Int) {
-        viewModelScope.launch { settings.selectCustomSeed(argb) }
+    fun selectCustomSeed(argb: Int, name: String?, replacing: Int?) {
+        viewModelScope.launch { settings.selectCustomSeed(argb, name, replacing) }
     }
 
     fun selectWallpaperSeed(argb: Int) {

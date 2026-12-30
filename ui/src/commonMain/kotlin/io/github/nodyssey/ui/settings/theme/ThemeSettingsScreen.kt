@@ -129,7 +129,7 @@ fun ThemeSettingsScreen(
     onBack: () -> Unit,
     onColorSourceChange: (ColorSource) -> Unit,
     onPresetSelected: (String) -> Unit,
-    onCustomSeedSelected: (Int) -> Unit,
+    onCustomSeedSelected: (argb: Int, name: String?, replacing: Int?) -> Unit,
     onPaletteStyleChange: (PaletteStyle) -> Unit,
     onSaveTheme: (String, Int) -> Unit,
     onDeleteTheme: (Int) -> Unit,
@@ -224,7 +224,7 @@ fun ThemeSettingsScreen(
                 MyThemesBlock(
                     themes = settings.savedThemes,
                     selected = settings.seedColor.takeIf { settings.usesPersonalPalette && settings.colorSource == ColorSource.CUSTOM },
-                    onSelect = onCustomSeedSelected,
+                    onSelect = { onCustomSeedSelected(it, null, null) },
                     onRename = { renaming = it },
                     onDelete = onDeleteTheme,
                     onCreate = { sheet = SeedSheetMode.NEW },
@@ -244,13 +244,7 @@ fun ThemeSettingsScreen(
             initialName = edited?.name.orEmpty(),
             onDismiss = { sheet = null },
             onApply = { color, name ->
-                onCustomSeedSelected(color.toArgb())
-                name?.let {
-                    // Saved themes are keyed by colour, so a recoloured one would otherwise stay
-                    // behind under its old colour as well.
-                    if (edited != null && edited.color != color.toArgb()) onDeleteTheme(edited.color)
-                    onSaveTheme(it, color.toArgb())
-                }
+                onCustomSeedSelected(color.toArgb(), name, edited?.color)
                 sheet = null
             },
         )
@@ -582,7 +576,7 @@ private fun ThemeSettingsPreview() {
             onBack = {},
             onColorSourceChange = {},
             onPresetSelected = {},
-            onCustomSeedSelected = {},
+            onCustomSeedSelected = { _, _, _ -> },
             onPaletteStyleChange = {},
             onSaveTheme = { _, _ -> },
             onDeleteTheme = {},

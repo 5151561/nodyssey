@@ -289,11 +289,48 @@ class StickerLibraryTest {
 
         val result = target.importBackup(backup)
 
-        assertEquals(StickerImportResult(stickers = 2, folders = 2, failedRepos = emptyList()), result)
+        assertEquals(StickerImportResult(stickers = 2, folders = 2, failedRepos = emptyList(), layoutRestoreFailed = false), result)
         assertEquals(listOf("d", "b", "a", "c"), target.mine.first().map { it.name })
         val subscription = target.subscriptions.first().single()
         assertEquals(OLD, subscription.pinnedSha)
         assertEquals(listOf("x" to false, "y" to true), subscription.folders.map { it.path to it.hidden })
+    }
+
+    @Test
+    fun `a failed layout edit keeps imported stickers and restores both layout fields on retry`() = runTest {
+        val source = library()
+        source.add(listOf(MySticker("https://h/a.png", "a")))
+        val order = listOf("site:ac", "mine")
+        source.reorderGroups(order)
+        source.setGroupHidden("site:ac", true)
+        val backup = source.exportBackup()
+        val preferences = FakePreferences()
+        val target = library(preferences = preferences)
+        target.setGroupHidden("site:local", true)
+        preferences.failNextWrite = true
+
+        val partial = target.importBackup(backup)
+        assertEquals(StickerImportResult(1, 0, emptyList(), layoutRestoreFailed = true), partial)
+        assertEquals(listOf("https://h/a.png"), target.mine.first().map { it.url })
+        assertEquals(StickerGroupLayout(hidden = setOf("site:local")), target.groupLayout.first())
+
+        val retried = target.importBackup(backup)
+        assertEquals(StickerImportResult(0, 0, emptyList(), layoutRestoreFailed = false), retried)
+        assertEquals(StickerGroupLayout(order, setOf("site:local", "site:ac")), target.groupLayout.first())
+    }
+
+    @Test
+    fun `layout import keeps the local order and excludes subscription folders from hidden site groups`() = runTest {
+        val target = library()
+        val local = listOf("mine", "site:ac")
+        target.reorderGroups(local)
+        val backup = StickerBackup(
+            version = StickerBackup.VERSION,
+            order = local.reversed(),
+            hidden = listOf("site:ac", folderGroupKey("o/r", "x")),
+        )
+        target.importBackup(StickerBackup.encode(backup))
+        assertEquals(StickerGroupLayout(local, setOf("site:ac")), target.groupLayout.first())
     }
 
     @Test
@@ -364,10 +401,11 @@ class StickerLibraryTest {
     private fun TestScope.library(
         github: HttpTransport = FakeGitHub(),
         dispatchers: AppDispatchers = dispatchers(),
+        preferences: FakePreferences = FakePreferences(),
     ) = StickerLibrary(
         dao = FakeStickerDao(),
         github = GitHubStickerSource(github, dispatchers),
-        settingsStore = StickerSettingsStore(FakePreferences()),
+        settingsStore = StickerSettingsStore(preferences),
         imageHost = FakeImageHost,
         preparer = FakePreparer,
         http = github,
@@ -420,9 +458,16 @@ private class FakeGitHub : HttpTransport {
 private class FakePreferences : DataStore<Preferences> {
     private val state = MutableStateFlow(emptyPreferences())
     override val data: Flow<Preferences> = state
+    var failNextWrite = false
 
     override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences =
-        transform(state.value).also { state.value = it }
+        transform(state.value).also {
+            if (failNextWrite) {
+                failNextWrite = false
+                throw okio.IOException("disk full")
+            }
+            state.value = it
+        }
 }
 
 /** Hands back an https link for every upload but one named `plain…`, which it links over http. */
