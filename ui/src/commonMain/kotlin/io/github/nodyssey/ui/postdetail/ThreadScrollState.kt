@@ -4,7 +4,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
@@ -49,10 +48,22 @@ internal class ThreadScrollState(
     private val latestOnExtendToPage: State<(Int) -> Unit>,
     private val latestOnJumpToFloor: State<(String) -> Unit>,
     private val latestShowPageSheet: State<Boolean>,
-    private val collapsedTitleThreshold: MutableIntState,
+    initialTitleThreshold: Int,
     private val pageToolbarExpanded: MutableState<Boolean>,
-    private val pendingBottom: MutableState<Boolean>,
 ) {
+    private val collapsedTitleThreshold = mutableIntStateOf(initialTitleThreshold)
+    private val pendingBottom = mutableStateOf(false)
+
+    @Composable
+    fun ScrollToLatestWhenReady() {
+        val state = latestState.value
+        LaunchedEffect(pendingBottom.value, state.lastLoadedPage, state.comments.size) {
+            if (!pendingBottom.value || state.lastLoadedPage < state.totalPages || state.comments.isEmpty()) return@LaunchedEffect
+            listState.scrollToItem(state.lastItemIndex)
+            pendingBottom.value = false
+        }
+    }
+
     val showCollapsedTitleState: State<Boolean> =
         derivedStateOf {
             listState.firstVisibleItemIndex > 0 ||
@@ -101,16 +112,7 @@ internal class ThreadScrollState(
         }
     }
 
-    /**
-     * 上一页 / 下一页 on a thread that is also one continuous scroll, in the same three cases the feed
-     * has: scroll where it can, read on where the page adjoins, and jump only where it does not.
-     *
-     * The page next to the loaded ones was the teleport. It is fetched without replacing anything —
-     * that part was always right — but the landing went through [PostDetailUiState.pendingScroll],
-     * which snaps, because that path exists for *arriving*: a notification about floor #127 should
-     * put the reader on it, not scroll them there from wherever they were. Stepping a page is the
-     * opposite gesture, so it asks for the floors without a pending scroll and walks into them.
-     */
+    /** Scroll within loaded pages, extend to an adjacent page, or jump to a distant one. */
     fun goToPage(target: Int) {
         scope.launch {
             val current = latestState.value
@@ -142,14 +144,7 @@ internal class ThreadScrollState(
         }
     }
 
-    /**
-     * 到最新 — the newest floor, which is the foot of the last page rather than its head.
-     *
-     * Separate from 最后一页 because standing on that page and standing at the end of it are two
-     * different places, and on a thread being replied to it is the second one people mean. The flag
-     * outlives the fetch: the floors are not here yet when the last page has to be asked for, so the
-     * scroll waits for the emission that carries them.
-     */
+    /** Wait for the last page before scrolling to its final comment. */
     fun goToLatest() {
         val current = latestState.value
         val last = current.totalPages.coerceAtLeast(1)
@@ -177,18 +172,9 @@ internal fun rememberThreadScrollState(
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val pageToolbarExpanded = rememberSaveable { mutableStateOf(true) }
-    // How far into the opening post's card its title ends, which is how far that card has to scroll
-    // before the bar takes the title over. Measured, because the board tags above it and the title's
-    // own line count move it: the fixed 72dp that stood here dated from when the title was an item of
-    // its own, and against the card it put the title in the bar while its second line was still in
-    // plain view below. The constant is only the first frame's answer.
-    val collapsedTitleThreshold = remember { mutableIntStateOf(with(density) { 72.dp.roundToPx() }) }
+    // The measured title replaces this threshold after the first layout.
+    val initialTitleThreshold = with(density) { 72.dp.roundToPx() }
 
-    /** Set while 到最新 is waiting for the last page it just asked for. */
-    val pendingBottom = remember { mutableStateOf(false) }
-
-    // The state as it is *now*, for scroll observers and waits: `state` is this composition's value
-    // and a coroutine or long-lived derived state holding it would never see updates.
     val latestState = rememberUpdatedState(state)
     val latestOnLoadMore by rememberUpdatedState(onLoadMore)
     val latestOnReadingPositionChange by rememberUpdatedState(onReadingPositionChange)
@@ -207,9 +193,8 @@ internal fun rememberThreadScrollState(
                 latestOnExtendToPage = latestOnExtendToPage,
                 latestOnJumpToFloor = latestOnJumpToFloor,
                 latestShowPageSheet = latestShowPageSheet,
-                collapsedTitleThreshold = collapsedTitleThreshold,
+                initialTitleThreshold = initialTitleThreshold,
                 pageToolbarExpanded = pageToolbarExpanded,
-                pendingBottom = pendingBottom,
             )
         }
 
@@ -253,12 +238,7 @@ internal fun rememberThreadScrollState(
             }
     }
 
-    LaunchedEffect(pendingBottom.value, state.lastLoadedPage, state.comments.size) {
-        if (!pendingBottom.value) return@LaunchedEffect
-        if (state.lastLoadedPage < state.totalPages || state.comments.isEmpty()) return@LaunchedEffect
-        listState.scrollToItem(state.lastItemIndex)
-        pendingBottom.value = false
-    }
+    scrollState.ScrollToLatestWhenReady()
 
     // Keyed on the pages themselves rather than on how many comments there are: a jump swaps one page
     // of ten floors for another page of ten floors, so a count would not change and the effect would
