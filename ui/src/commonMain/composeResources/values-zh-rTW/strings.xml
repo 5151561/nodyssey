@@ -1158,7 +1158,7 @@
 
     <string name="imagehost_token_label">權杖</string>
     <string name="imagehost_token_placeholder">貼上圖床給的金鑰</string>
-    <string name="imagehost_token_placeholder_saved">留空則沿用已儲存的</string>
+    <string name="imagehost_token_placeholder_saved">同站留空沿用，換站請重新填寫</string>
     <string name="imagehost_token_helper">只儲存在本機，不會同步到任何地方</string>
     <string name="imagehost_token_required">這一欄不能為空</string>
     <string name="imagehost_key_invalid">這不像一個 API Key，請檢查是否複製完整</string>

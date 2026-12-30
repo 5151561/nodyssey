@@ -1,6 +1,7 @@
 package io.github.nodyssey.data.imagehost
 
 import io.github.nodyssey.core.NodeImageSite
+import io.github.plaza.core.net.WebUrl
 
 /**
  * The image hosts the app knows how to talk to.
@@ -147,6 +148,22 @@ enum class ConfigProblem { BAD_SITE_URL, MISSING_TOKEN, IMPLAUSIBLE_TOKEN, MISSI
  * appends starts with one; normalising on the way in is what keeps `//api/v1/upload` from happening.
  */
 fun String.normalizedSiteUrl(): String = trim().trimEnd('/')
+
+/** Only an unchanged HTTP origin can inherit the previous server's credentials. */
+fun sameImageHostOrigin(previous: String, next: String): Boolean {
+    val a = WebUrl.parse(previous) ?: return false
+    val b = WebUrl.parse(next) ?: return false
+    return a.host != null && a.userInfo == null && b.userInfo == null &&
+        a.scheme == b.scheme && a.host.equals(b.host, ignoreCase = true) &&
+        a.effectivePort == b.effectivePort
+}
+
+private val WebUrl.effectivePort: Int
+    get() = when {
+        port != -1 -> port
+        scheme == "https" -> 443
+        else -> 80
+    }
 
 private fun String.looksLikeHttpUrl(): Boolean {
     val value = trim()

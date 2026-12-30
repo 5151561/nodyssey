@@ -273,7 +273,7 @@ fun ImageHostScreen(
                     }
                 },
                 actions = {
-                    if (!state.isLoading && !state.isSaving && !state.isLoadingImages && state.connected && state.provider.browsable) {
+                    if (!state.busy && state.connected && state.provider.browsable) {
                         IconButton(onClick = onRefresh) {
                             Icon(
                                 Icons.Default.Refresh,
@@ -473,11 +473,11 @@ private fun ConnectionCard(
 
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             if (state.connected) {
-                MediumButton(onClick = onDisconnect, enabled = !state.isSaving, style = MediumButtonStyle.Tonal, modifier = Modifier.weight(1f)) {
+                MediumButton(onClick = onDisconnect, enabled = !state.busy, style = MediumButtonStyle.Tonal, modifier = Modifier.weight(1f)) {
                     Text(stringResource(Res.string.imagehost_clear_key))
                 }
             }
-            MediumButton(onClick = onSave, enabled = !state.isSaving, busy = state.isSaving, modifier = Modifier.weight(1f)) {
+            MediumButton(onClick = onSave, enabled = !state.busy, busy = state.isSaving, modifier = Modifier.weight(1f)) {
                 Text(stringResource(if (state.connected) Res.string.imagehost_key_replace else Res.string.imagehost_key_save))
             }
         }

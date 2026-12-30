@@ -1165,7 +1165,7 @@
 
     <string name="imagehost_token_label">Token</string>
     <string name="imagehost_token_placeholder">Paste the key the host gave you</string>
-    <string name="imagehost_token_placeholder_saved">Blank keeps the saved one</string>
+    <string name="imagehost_token_placeholder_saved">Leave blank only for the same site</string>
     <string name="imagehost_token_helper">Kept on this device only, and synced nowhere</string>
     <string name="imagehost_token_required">This cannot be blank</string>
     <string name="imagehost_key_invalid">That does not look like an API key — check it was copied whole</string>

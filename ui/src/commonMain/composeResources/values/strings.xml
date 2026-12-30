@@ -1400,7 +1400,7 @@
     <string name="imagehost_api_token_label">API Token</string>
     <string name="imagehost_token_label">令牌</string>
     <string name="imagehost_token_placeholder">粘贴图床给的密钥</string>
-    <string name="imagehost_token_placeholder_saved">留空则沿用已保存的</string>
+    <string name="imagehost_token_placeholder_saved">同站留空沿用，换站请重新填写</string>
     <string name="imagehost_token_helper">只保存在本机，不会同步到任何地方</string>
     <string name="imagehost_token_required">这一栏不能为空</string>
     <string name="imagehost_key_invalid">这不像一个 API Key，请检查是否复制完整</string>

@@ -15,6 +15,7 @@ import io.github.nodyssey.data.imagehost.ImageHostException
 import io.github.nodyssey.data.imagehost.ImageHostProvider
 import io.github.nodyssey.data.imagehost.ImageHostRepository
 import io.github.nodyssey.data.imagehost.normalizedSiteUrl
+import io.github.nodyssey.data.imagehost.sameImageHostOrigin
 import io.github.nodyssey.di.AppContainer
 import io.github.nodyssey.ui.resources.Res
 import io.github.nodyssey.ui.resources.imagehost_deleted
@@ -33,7 +34,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-/** Keep saved credentials separate from edits. A blank token preserves the saved one. */
+/** Keep saved credentials separate from edits. Only reuse credentials on the saved origin. */
 class ImageHostViewModel(
     private val repository: ImageHostRepository,
 ) : ViewModel() {
@@ -76,8 +77,15 @@ class ImageHostViewModel(
         }
     }
 
-    fun updateSiteUrl(value: String) =
-        _uiState.update { it.copy(siteUrlInput = value, problem = null) }
+    fun updateSiteUrl(value: String) = _uiState.update { state ->
+        val clearSecrets = state.provider == ImageHostProvider.CUSTOM &&
+            state.siteUrlInput.isNotBlank() && !sameImageHostOrigin(state.siteUrlInput, value)
+        state.copy(
+            siteUrlInput = value,
+            custom = if (clearSecrets) state.custom.copy(headerValue = "", formFields = "") else state.custom,
+            problem = null,
+        )
+    }
 
     fun updateToken(value: String) =
         _uiState.update { it.copy(tokenInput = value, problem = null) }
@@ -90,8 +98,11 @@ class ImageHostViewModel(
 
     fun save() {
         val state = _uiState.value
-        if (state.isLoading || state.isSaving) return
-        val config = state.toConfig(token = state.tokenInput.trim().ifBlank { storedConfig.token })
+        if (state.busy) return
+        val token = state.tokenInput.trim().ifBlank {
+            if (!state.provider.needsSiteUrl || sameImageHostOrigin(storedConfig.siteUrl, state.siteUrlInput)) storedConfig.token else ""
+        }
+        val config = state.toConfig(token)
         val problem = config.problem()
         if (problem != null) {
             _uiState.update { it.copy(problem = problem) }
@@ -115,12 +126,12 @@ class ImageHostViewModel(
         }
     }
 
-    fun requestDisconnect() = _uiState.update { it.copy(confirmingDisconnect = !it.isLoading && !it.isSaving) }
+    fun requestDisconnect() = _uiState.update { it.copy(confirmingDisconnect = !it.busy) }
 
     fun dismissDisconnect() = _uiState.update { it.copy(confirmingDisconnect = false) }
 
     fun confirmDisconnect() {
-        if (_uiState.value.isLoading || _uiState.value.isSaving || !_uiState.value.confirmingDisconnect) return
+        if (_uiState.value.busy || !_uiState.value.confirmingDisconnect) return
         val provider = _uiState.value.provider
         writeSettings({ repository.disconnect(provider) }) {
             storedConfig = ImageHostConfig(provider)
@@ -167,7 +178,7 @@ class ImageHostViewModel(
 
     fun refresh() {
         val state = _uiState.value
-        if (state.isLoading || state.isSaving || state.isLoadingImages || state.deleting != null) return
+        if (state.busy || state.deleting != null) return
         val config = storedConfig
         val blocker = when {
             !config.provider.browsable -> ImageHostError.Unsupported
@@ -194,14 +205,14 @@ class ImageHostViewModel(
     }
 
     fun requestDelete(item: HostedImage) = _uiState.update {
-        if (it.isLoading || it.isSaving || it.isLoadingImages || item !in it.images) it else it.copy(deleting = item)
+        if (it.busy || item !in it.images) it else it.copy(deleting = item)
     }
 
     fun dismissDelete() = _uiState.update { it.copy(deleting = null) }
 
     fun confirmDelete() {
         val state = _uiState.value
-        if (state.isLoading || state.isSaving) return
+        if (state.busy) return
         val target = state.deleting ?: return
         val config = storedConfig
         val generation = stateGeneration
@@ -282,6 +293,8 @@ data class ImageHostUiState(
     val deleting: HostedImage? = null,
     val message: AccountMessage? = null,
 ) {
+    val busy: Boolean get() = isLoading || isSaving || isLoadingImages
+
     val totalBytes: Long get() = images.sumOf { it.sizeBytes }
 
     /**
