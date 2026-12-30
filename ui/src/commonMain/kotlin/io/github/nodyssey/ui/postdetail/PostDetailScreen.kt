@@ -111,11 +111,7 @@ fun PostDetailScreen(
     /** Re-fetches the given page in place — the 刷新 menu item, aimed at the page on screen. */
     onRefreshPage: (Int) -> Unit = { onRetry() },
     onLoadPage: (Int) -> Unit = { onLoadMore() },
-    /**
-     * Fetches a page adjoining the loaded ones without moving the reader — the step controls scroll
-     * into it themselves. See [PostDetailViewModel.extendToPage].
-     */
-    onExtendToPage: (Int) -> Unit = onLoadPage,
+    onLoadLatest: () -> Unit = { onLoadPage(state.totalPages) },
     /** Scrolls to a floor, fetching its page first when that floor is not loaded. */
     onJumpToFloor: (String) -> Unit = {},
     onScrollHandled: () -> Unit = {},
@@ -206,7 +202,6 @@ fun PostDetailScreen(
             showPageSheet = showPageSheet,
             onLoadMore = onLoadMore,
             onLoadPage = onLoadPage,
-            onExtendToPage = onExtendToPage,
             onJumpToFloor = onJumpToFloor,
             onScrollHandled = onScrollHandled,
             onReadingPositionChange = onReadingPositionChange,
@@ -536,7 +531,7 @@ fun PostDetailScreen(
             currentPage = scrollState.visiblePageState.value,
             onDismiss = { showPageSheet = false },
             onGoToPage = scrollState::goToPage,
-            onGoToLatest = scrollState::goToLatest,
+            onGoToLatest = onLoadLatest,
             onResumeReading = onResumeReading,
             onJumpToFloor = onJumpToFloor,
         )

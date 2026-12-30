@@ -360,17 +360,7 @@ class PostDetailViewModel(
         load(page = state.lastLoadedPage, replacesWindow = false, tail = true)
     }
 
-    /**
-     * Brings [page] onto the screen, fetching it when it is not one of the loaded ones.
-     *
-     * The site serves any page directly, so a jump is one request: page 12 is fetched as page 12 and
-     * becomes what the screen shows. It used to be reached by fetching pages 2 through 12 in turn, to
-     * keep the loaded pages a prefix of the thread — which on a long thread meant dozens of requests
-     * and, in practice, a control that never arrived anywhere it had not already been.
-     *
-     * Only the pages either side of the loaded slice extend it. Those are the ones a reader reaches
-     * by continuing to read, and joining them on keeps the thread one uninterrupted scroll.
-     */
+    /** Extend the loaded window for an adjacent page, replace it for a distant jump. */
     fun loadPage(page: Int) = bringIntoView(page, floor = null)
 
     /**
@@ -389,22 +379,7 @@ class PostDetailViewModel(
         return true
     }
 
-    /**
-     * Fetches a page next to the loaded ones and leaves the reader exactly where they are.
-     *
-     * The difference from [loadPage] is the landing, not the fetch: a page adjoining the window is the
-     * rest of this read rather than a place to be put down at, so the screen scrolls into the new
-     * floors itself instead of being snapped onto them the moment they arrive. Refuses anything that
-     * does not adjoin — a real jump has to go through [loadPage], which is allowed to replace the
-     * window.
-     */
-    fun extendToPage(page: Int) {
-        val state = _uiState.value
-        if (state.isLoading || state.isAppending) return
-        if (page !in 1..state.totalPages) return
-        if (page != state.lastLoadedPage + 1 && page != state.firstLoadedPage - 1) return
-        load(page = page, replacesWindow = false)
-    }
+    fun loadLatest() = bringIntoView(_uiState.value.totalPages, floor = null, latest = true)
 
     /**
      * Scrolls to [floor], loading the page it lives on when it is not on screen.
@@ -483,19 +458,17 @@ class PostDetailViewModel(
     private fun bringIntoView(
         page: Int,
         floor: String?,
+        latest: Boolean = false,
     ) {
         val state = _uiState.value
         val target = page.coerceAtLeast(1)
         if (target > state.totalPages) return
-        val scroll = PendingScroll(target, floor)
+        val scroll = PendingScroll(target, floor, latest)
         if (target in state.firstLoadedPage..state.lastLoadedPage) {
             _uiState.update { it.copy(pendingScroll = scroll) }
             return
         }
-        // Deliberately *not* guarded on [PostDetailUiState.isAppending]. The page control lives in the
-        // bar at the foot of the list, which is exactly where auto-append is running, so refusing a
-        // jump mid-append refused most of them — silently, since nothing on screen says why. A jump is
-        // the reader overriding the append, and [load] cancels the request it overrides.
+        // Explicit navigation supersedes any automatic append in progress.
         val adjoins = target == state.firstLoadedPage - 1 || target == state.lastLoadedPage + 1
         load(page = target, replacesWindow = !adjoins, scrollTo = scroll)
     }
@@ -835,11 +808,12 @@ data class PendingReaction(
  *
  * [page] is what decides whether the target has arrived — a floor that is not in the list yet is
  * indistinguishable from one that was deleted, but "is this page loaded" is answerable. [floor] is
- * the precise target when the site named one; without it the page's first floor will do.
+ * the precise target for a link. [latest] requests the last comment instead of the page start.
  */
 data class PendingScroll(
     val page: Int,
     val floor: String? = null,
+    val latest: Boolean = false,
 )
 
 /**

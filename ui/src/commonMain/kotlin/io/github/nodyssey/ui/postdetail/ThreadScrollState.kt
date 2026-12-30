@@ -29,11 +29,7 @@ import io.github.nodyssey.ui.resources.page_jump_resume_title
 import io.github.nodyssey.ui.resources.post_page_progress
 import io.github.plaza.designsys.component.PlazaIcons
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 import org.jetbrains.compose.resources.stringResource
 
 /**
@@ -45,24 +41,12 @@ internal class ThreadScrollState(
     private val scope: CoroutineScope,
     private val latestState: State<PostDetailUiState>,
     private val latestOnLoadPage: State<(Int) -> Unit>,
-    private val latestOnExtendToPage: State<(Int) -> Unit>,
     private val latestOnJumpToFloor: State<(String) -> Unit>,
     private val latestShowPageSheet: State<Boolean>,
     initialTitleThreshold: Int,
     private val pageToolbarExpanded: MutableState<Boolean>,
 ) {
     private val collapsedTitleThreshold = mutableIntStateOf(initialTitleThreshold)
-    private val pendingBottom = mutableStateOf(false)
-
-    @Composable
-    fun ScrollToLatestWhenReady() {
-        val state = latestState.value
-        LaunchedEffect(pendingBottom.value, state.lastLoadedPage, state.comments.size) {
-            if (!pendingBottom.value || state.lastLoadedPage < state.totalPages || state.comments.isEmpty()) return@LaunchedEffect
-            listState.scrollToItem(state.lastItemIndex)
-            pendingBottom.value = false
-        }
-    }
 
     val showCollapsedTitleState: State<Boolean> =
         derivedStateOf {
@@ -85,11 +69,7 @@ internal class ThreadScrollState(
             }
         }
 
-    /*
-     * The nested-scroll state drives the toolbar; only the top pins it open. The foot of the thread
-     * deliberately does not: reaching the end is where the reader is *reading*, and a bar that
-     * unfolds itself there is furniture arriving over the last floor rather than a control asked for.
-     */
+    // Pin the toolbar at the top only. Expanding at the bottom would cover the last comment.
     val toolbarExpandedState: State<Boolean> =
         derivedStateOf {
             pageToolbarExpanded.value ||
@@ -112,47 +92,13 @@ internal class ThreadScrollState(
         }
     }
 
-    /** Scroll within loaded pages, extend to an adjacent page, or jump to a distant one. */
     fun goToPage(target: Int) {
-        scope.launch {
-            val current = latestState.value
-            val index = current.firstIndexOfPage(target)
-            if (index != null && target in current.firstLoadedPage..current.lastLoadedPage) {
-                listState.animateScrollToItem(index)
-                return@launch
-            }
-            val adjoins = target == current.lastLoadedPage + 1 || target == current.firstLoadedPage - 1
-            if (adjoins && target in 1..current.totalPages) {
-                // Asked for first, then walked to: the fetch and the scroll to the end the new floors
-                // will join are the same half-second, and ordering them the other way spends the
-                // animation before the request has left.
-                latestOnExtendToPage.value(target)
-                listState.animateScrollToItem(if (target > current.lastLoadedPage) current.lastItemIndex else 0)
-                val arrived =
-                    withTimeoutOrNull(PAGE_WAIT_MILLIS) {
-                        snapshotFlow {
-                            latestState.value.firstIndexOfPage(target)
-                                ?.takeIf { target in latestState.value.firstLoadedPage..latestState.value.lastLoadedPage }
-                        }.filterNotNull().first()
-                    }
-                if (arrived != null) {
-                    listState.animateScrollToItem(arrived)
-                    return@launch
-                }
-            }
-            latestOnLoadPage.value(target)
-        }
-    }
-
-    /** Wait for the last page before scrolling to its final comment. */
-    fun goToLatest() {
         val current = latestState.value
-        val last = current.totalPages.coerceAtLeast(1)
-        if (last in current.firstLoadedPage..current.lastLoadedPage) {
-            scope.launch { listState.animateScrollToItem(current.lastItemIndex) }
+        val index = current.firstIndexOfPage(target)
+        if (index != null && target in current.firstLoadedPage..current.lastLoadedPage) {
+            scope.launch { listState.animateScrollToItem(index) }
         } else {
-            pendingBottom.value = true
-            latestOnLoadPage.value(last)
+            latestOnLoadPage.value(target)
         }
     }
 }
@@ -163,7 +109,6 @@ internal fun rememberThreadScrollState(
     showPageSheet: Boolean,
     onLoadMore: () -> Unit,
     onLoadPage: (Int) -> Unit,
-    onExtendToPage: (Int) -> Unit,
     onJumpToFloor: (String) -> Unit,
     onScrollHandled: () -> Unit,
     onReadingPositionChange: (Int, String?) -> Unit,
@@ -179,7 +124,6 @@ internal fun rememberThreadScrollState(
     val latestOnLoadMore by rememberUpdatedState(onLoadMore)
     val latestOnReadingPositionChange by rememberUpdatedState(onReadingPositionChange)
     val latestOnLoadPage = rememberUpdatedState(onLoadPage)
-    val latestOnExtendToPage = rememberUpdatedState(onExtendToPage)
     val latestOnJumpToFloor = rememberUpdatedState(onJumpToFloor)
     val latestShowPageSheet = rememberUpdatedState(showPageSheet)
 
@@ -190,7 +134,6 @@ internal fun rememberThreadScrollState(
                 scope = scope,
                 latestState = latestState,
                 latestOnLoadPage = latestOnLoadPage,
-                latestOnExtendToPage = latestOnExtendToPage,
                 latestOnJumpToFloor = latestOnJumpToFloor,
                 latestShowPageSheet = latestShowPageSheet,
                 initialTitleThreshold = initialTitleThreshold,
@@ -204,19 +147,12 @@ internal fun rememberThreadScrollState(
             val lastVisible = layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
             val nearEnd = lastVisible >= layoutInfo.totalItemsCount - 4
             nearEnd to latestState.value.comments.size
+        }.collect { (nearEnd, _) ->
+            if (nearEnd) latestOnLoadMore()
         }
-            .distinctUntilChanged()
-            .collect { (nearEnd, _) ->
-                if (nearEnd) latestOnLoadMore()
-            }
     }
 
-    // Two gates, both against overwriting a real read's place with a visit that never happened. There
-    // has to be a thread to be positioned in — an empty screen mid-fetch reports page 1 — and the
-    // reader has to have got somewhere: every thread parks at its top on open, so opening one and
-    // backing straight out would otherwise reset it to page 1.
-    // Observed in snapshotFlow rather than read in composition so scrolling past each floor never
-    // recomposes the screen.
+    // Opening and immediately leaving a thread must not reset an existing reading position.
     LaunchedEffect(listState) {
         snapshotFlow {
             val current = latestState.value
@@ -231,36 +167,26 @@ internal fun rememberThreadScrollState(
                         ?.floor
                 page to floor
             }
+        }.collect { position ->
+            if (position != null) latestOnReadingPositionChange(position.first, position.second)
         }
-            .distinctUntilChanged()
-            .collect { position ->
-                if (position != null) latestOnReadingPositionChange(position.first, position.second)
-            }
     }
 
-    scrollState.ScrollToLatestWhenReady()
-
-    // Keyed on the pages themselves rather than on how many comments there are: a jump swaps one page
-    // of ten floors for another page of ten floors, so a count would not change and the effect would
-    // never re-run against the content it was waiting for.
+    // Room can publish the requested page after the fetch returns, even with unchanged row count.
     LaunchedEffect(state.pendingScroll, state.commentPages) {
         val target = state.pendingScroll ?: return@LaunchedEffect
-        // The fetch has finished but the new comments may not have flowed out of Room yet; wait for
-        // the emission that carries them rather than scrolling to a stale end-of-list.
         if (target.page !in state.firstLoadedPage..state.lastLoadedPage) return@LaunchedEffect
-        // Holding the page and holding its floors are not the same thing, and page 1 is where they
-        // come apart: an empty thread on its very first frame already reports 1..1, so a notification
-        // about a floor on page 1 used to be answered against a list with nothing in it — scrolled to
-        // the top, marked handled, and gone by the time the floors arrived. Waiting for a comment
-        // from that page or later covers the deleted-page case too, where its own never turn up.
         if (state.commentPages.none { it >= target.page }) return@LaunchedEffect
-        // The floor when the site named one and it is on the page; otherwise the page's own start.
-        // A floor can be missing from the page it was computed for — it was deleted, or the thread
-        // was renumbered under it — and landing on the right page beats not moving at all.
-        val index = target.floor?.let { state.indexOfFloor(it) }
-            ?: state.firstIndexOfPage(target.page)
-            ?: (state.headerItemCount + state.comments.size - 1).coerceAtLeast(0)
-        listState.scrollToItem(index)
+        val index = if (target.latest) {
+            state.lastItemIndex
+        } else {
+            target.floor?.let { state.indexOfFloor(it) } ?: state.firstIndexOfPage(target.page) ?: state.lastItemIndex
+        }
+        if (!target.latest && target.floor == null && state.firstLoadedPage != state.lastLoadedPage) {
+            listState.animateScrollToItem(index)
+        } else {
+            listState.scrollToItem(index)
+        }
         onScrollHandled()
     }
 
@@ -333,19 +259,7 @@ internal fun ThreadPageJumpSheet(
     )
 }
 
-/**
- * How long a page step waits at the end of the list for the page it asked for.
- *
- * Long, for the reason the feed's own wait is long: giving up means a jump that replaces the window,
- * and the append spinner is saying what is happening the whole time.
- */
-private const val PAGE_WAIT_MILLIS = 15_000L
-
-/**
- * Items in [ThreadList] before the first comment: the comments header, and the opening post's card
- * when there is a body. One less than before the title moved into that card, in both cases — the
- * count for a bodyless thread is exactly as it was relative to the items the list draws.
- */
+/** The comments header and optional opening post precede the first comment. */
 internal val PostDetailUiState.headerItemCount: Int
     get() = 1 + (if (body != null) 1 else 0)
 

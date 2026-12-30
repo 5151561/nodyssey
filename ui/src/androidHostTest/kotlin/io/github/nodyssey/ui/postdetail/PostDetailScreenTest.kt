@@ -434,6 +434,13 @@ class PostDetailScreenTest {
         composeRule.onNodeWithText("the opening post").assertDoesNotExist()
     }
 
+    @Test
+    fun `latest lands on the final comment instead of the page start`() {
+        setScreen(jumpedState(pendingScroll = PendingScroll(page = 13, latest = true)).copy(totalPages = 13))
+        composeRule.onNodeWithText("floor 130").assertIsDisplayed()
+        composeRule.onNodeWithText("floor 121").assertDoesNotExist()
+    }
+
     /** A page jump with no floor named lands on the page's first floor, not back on the opening post. */
     @Test
     fun `a pending scroll to a page lands on that page's first floor`() {

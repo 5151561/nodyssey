@@ -60,7 +60,7 @@ fun PostDetailRoute(
         onLoadMore = viewModel::loadNextPage,
         onRefreshTail = viewModel::refreshTail,
         onLoadPage = viewModel::loadPage,
-        onExtendToPage = viewModel::extendToPage,
+        onLoadLatest = viewModel::loadLatest,
         onJumpToFloor = viewModel::jumpToFloor,
         onScrollHandled = viewModel::onScrollHandled,
         onReadingPositionChange = viewModel::recordReadingPosition,

@@ -709,6 +709,19 @@ class PostDetailViewModelTest {
             assertNull(vm.uiState.value.pendingScroll)
         }
 
+    @Test
+    fun `latest fetches the last page and keeps its distinct destination`() = runTest(dispatcher) {
+        remote.detailResult = { postId, page ->
+            FakePostRemoteDataSource.detail(postId, page, commentCount = 2, totalPages = 40)
+        }
+        val vm = viewModel()
+        advanceUntilIdle()
+        vm.loadLatest()
+        advanceUntilIdle()
+        assertEquals(40, vm.uiState.value.lastLoadedPage)
+        assertEquals(PendingScroll(page = 40, latest = true), vm.uiState.value.pendingScroll)
+    }
+
     /**
      * The editor closes, and the next thing the reader must see is their own reply. `refresh()` used
      * to re-read the window's *first* page here, so on a multi-page thread the new floor stayed out
