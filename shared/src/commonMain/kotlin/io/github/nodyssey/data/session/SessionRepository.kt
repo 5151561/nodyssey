@@ -7,19 +7,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-/**
- * What the app knows about its own session: a read model over the shared cookie store.
- *
- * Cookies *are* the session. NodeSeek has no token endpoint, and the WebView and OkHttp already read
- * the same [android.webkit.CookieManager], so there is nothing here to store — only something to
- * notice. That was the whole gap: the cookies were being collected and nobody ever looked.
- *
- * [CookieManager] has no change notification, which is why [sync] is explicit rather than a
- * background observer. Only the WebView screen calls it, and that is deliberate: a generation that
- * moves solely when the user has been through the WebView is a signal the feed can safely reload on.
- * One that moved every time Cloudflare re-issued a cookie would reload the list under the user's
- * thumb mid-scroll.
- */
+/** Publish cookie changes explicitly so a WebView challenge in progress cannot trigger feed reloads. */
 class SessionRepository(
     private val cookies: SessionCookies,
 ) {
@@ -28,28 +16,12 @@ class SessionRepository(
 
     val state: StateFlow<SessionState> = _state.asStateFlow()
 
-    /**
-     * Reads the cookie store without publishing anything.
-     *
-     * The WebView polls with this rather than [sync], and that distinction is load-bearing. Publishing
-     * bumps [SessionState.generation], which makes the feed drop its caches and start fetching. Doing
-     * that twice a second while the user is still ticking Cloudflare's checkbox aims a burst of
-     * non-browser traffic at a challenge in progress — which is one way to turn a challenge that would
-     * have passed into one that never does.
-     */
+    /** Poll without publishing a new generation while verification is in progress. */
     fun peek(): SessionState {
         val current = _state.value
         return read().copy(generation = current.generation, clearanceGeneration = current.clearanceGeneration)
     }
 
-    /**
-     * Tells the site which of its two themes this app is drawing, by writing the cookie its own front
-     * end writes.
-     *
-     * On this layer because the cookie jar is: see [SessionCookies.applyColorScheme] for what it is
-     * really for, which is not the colour. Idempotent, and cheap enough to call on every theme
-     * change — the value it writes is the one the store already holds in every case but the change.
-     */
     fun applyColorScheme(dark: Boolean) {
         cookies.applyColorScheme(dark)
     }
@@ -85,21 +57,7 @@ class SessionRepository(
         return _state.value
     }
 
-    /**
-     * [sync], for the one caller that has just been *told* a session exists.
-     *
-     * The store underneath is the platform's, and on Android that is `CookieManager`, whose write
-     * has a completion callback the jar does not wait on — so a read taken on the next line can miss
-     * a cookie that is still on its way in. Everywhere else that costs nothing, because nothing else
-     * asks the question the instant a `Set-Cookie` lands. Here it decides whether the user is told
-     * their sign-in did not take, and being wrong about that sends someone who *is* signed in to go
-     * do it again somewhere else.
-     *
-     * So: ask, and let a write that is merely late catch up before believing it did not happen. A
-     * tolerance, not a guarantee — the platform documents no ordering here, and this deliberately
-     * does not pretend otherwise. What it does promise is that [SESSION_SETTLE_ATTEMPTS] misses in a
-     * row is no longer a plausible slow write.
-     */
+    /** Android may report sign-in success before CookieManager finishes writing the session. */
     suspend fun syncAwaitingSession(): SessionState {
         repeat(SESSION_SETTLE_ATTEMPTS - 1) {
             val state = sync()

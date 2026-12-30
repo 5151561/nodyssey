@@ -1,17 +1,6 @@
 package io.github.plaza.core.net
 
-/**
- * Reads a session out of the one cookie store the HTTP client and the sign-in browser share.
- *
- * Nothing here knows which store that is — [WebViewCookieStore] on Android's `CookieManager`, an
- * `NSHTTPCookieStorage` on Apple, a map in a test. What it does know is the site: which cookie
- * names mean signed in, which ones Cloudflare churns on its own schedule, and what a change in them
- * should cost. That is the half worth keeping off any one platform, and it is the whole of this
- * file.
- *
- * The class this was carved out of was `WebViewCookieJar`, which is an OkHttp `CookieJar` and
- * therefore could not come along; that name now belongs to the thin adapter beside the transport.
- */
+/** Reads account ownership and Cloudflare clearance from the browser's shared cookie store. */
 class SessionCookies(
     private val config: SiteConfig,
     private val store: SessionCookieStore,
@@ -61,19 +50,7 @@ class SessionCookies(
         store.flush()
     }
 
-    /**
-     * Writes the site's own light/dark cookie, so that a request from this app looks like one from a
-     * reader who has been on the site before.
-     *
-     * Here rather than beside the theme because this is the class that holds the one cookie jar, and
-     * a jar is what this has to be written into: it is not a header a client can add — the WebView
-     * and the HTTP client have to agree on it, and on Apple that agreement is a mirror rather than a
-     * shared store. [SiteConfig.colorSchemeCookie] is why a colour is being written at all, and it is
-     * the endpoint quirk documented there, not the colour, that makes this load-bearing.
-     *
-     * Flushed on the caller's behalf: on Android the store batches its writes, and the request that
-     * needs this cookie can be the next line of a cold start.
-     */
+    /** Flush immediately so the first request after a cold start uses the selected theme. */
     fun applyColorScheme(dark: Boolean) {
         val cookie = config.colorSchemeCookie ?: return
         val value = if (dark) cookie.dark else cookie.light
@@ -109,18 +86,7 @@ class SessionCookies(
         store.flush()
     }
 
-    /**
-     * True for the cookies Cloudflare manages on its own schedule: the bot-management cookie, the
-     * per-visitor id, the challenge intermediates that churn on every tick of a live challenge, and
-     * [CLEARANCE_COOKIE] itself.
-     *
-     * Excluding the challenge intermediates keeps a live challenge from firing cache invalidations
-     * on every tick. Excluding [CLEARANCE_COOKIE] as well keeps [CookieSnapshot.fingerprint] tied
-     * to the forum account rather than Cloudflare's clearance lifecycle: clearance updates are
-     * tracked separately in [CookieSnapshot.clearanceFingerprints] so completing a challenge still
-     * bumps session generation and refreshes content without wiping the account's cached threads,
-     * read marks, reading positions, or collected metadata.
-     */
+    /** Clearance changes refresh content without invalidating the account's cached reading history. */
     private fun isCloudflareCookie(name: String): Boolean =
         name.startsWith("__cf") || name.startsWith("_cf") || name.startsWith("cf_")
 
@@ -136,13 +102,7 @@ class SessionCookies(
                 if (name.isEmpty()) null else name to entry.substringAfter('=', "").trim()
             }
 
-    /**
-     * True for a cookie this app wrote itself.
-     *
-     * Kept out of the fingerprint for the same reason as Cloudflare's noise, arrived at from the
-     * other end: the fingerprint is what the feed reloads on, and a reader switching the app to dark
-     * mode has learned nothing new about the site.
-     */
+    /** An app theme change must not invalidate the session. */
     private fun isOurs(name: String): Boolean = name == config.colorSchemeCookie?.name
 
     private companion object {
