@@ -9,22 +9,8 @@ import io.github.plaza.core.runCatchingExceptCancellation
 fun offlineDirectoryName(site: Site): String = "offline-${site.name.lowercase()}"
 
 /**
- * Where downloaded pictures live, and the only place their names are decided.
- *
- * A file per image URL, named by a digest of that URL. Content-addressing the *URL* rather than the
- * bytes is what lets [hasStored] answer "do we already have this picture" from the URL alone —
- * which is the question the image loader asks, synchronously, for every image the app draws, and
- * which a database round trip could not answer in that position. Two threads embedding the same
- * image therefore share one file; `offline_images` keeps a row each so neither can delete the
- * other's.
- *
- * Nothing here is a cache: files are removed by [sweep] when no row refers to them any more, by
- * [clear] for 清空离线内容, and never by pressure. That is the difference between this directory and
- * the image loader's, and the reason 「已离线」 can be said at all.
- *
- * An interface, and the one part of the download engine that is: a filesystem is the one thing in
- * this package that no two platforms spell the same way. Everything else — the queue, the ordering,
- * what counts as done — is in `RoomOfflineLibrary` and needs no platform at all.
+ * Image files are keyed by URL. Threads sharing a URL keep separate Room references,
+ * so sweeping one thread must preserve files still referenced by another.
  */
 interface OfflineFileStore {
     /** The stored file's name for this URL. Deterministic: the same URL always answers the same name. */
@@ -54,10 +40,9 @@ interface OfflineFileStore {
 
     val legacyImages: LegacyOfflineImages? get() = null
 
-    val needsLegacyMigration: Boolean get() = legacyImages?.pending == true
-
-    fun migrateFromLegacy(fileNames: Collection<String>) {
-        legacyImages?.migrate(fileNames)
+    fun needsMigrationFor(url: String): Boolean {
+        val legacy = legacyImages ?: return false
+        return legacy.pending && !hasStored(url) && legacy.contains(nameOf(url))
     }
 
     companion object {
@@ -86,10 +71,10 @@ suspend fun migrateInactiveOfflineImages(
     for (site in Site.entries) {
         if (site == active) continue
         runCatchingExceptCancellation {
-            val files = filesFor(site)
-            if (!files.needsLegacyMigration) {
+            val legacy = filesFor(site).legacyImages ?: return@runCatchingExceptCancellation
+            if (!legacy.pending) {
                 // Retry cleanup after interruption between the last marker and deletion.
-                files.legacyImages?.reclaimIfComplete()
+                legacy.reclaimIfComplete()
                 return@runCatchingExceptCancellation
             }
             val name = databaseFileName(site)
@@ -106,7 +91,7 @@ suspend fun migrateInactiveOfflineImages(
                 if (entries.any { it.startsWith("$name-") }) return@runCatchingExceptCancellation
                 emptyList()
             }
-            files.migrateFromLegacy(names)
+            legacy.migrate(names)
         }
     }
 }

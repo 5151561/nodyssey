@@ -471,7 +471,7 @@ class DefaultAppContainer(
         runCatchingExceptCancellation { database.cacheSessionDao().find() }
         runCatchingExceptCancellation { okHttpClient }
         runCatchingExceptCancellation {
-            if (offlineFileStore.needsLegacyMigration) offlineLibrary.ensureLegacyMigrated()
+            if (offlineFileStore.legacyImages?.pending == true) offlineLibrary.ensureLegacyMigrated()
         }
         val active = ActiveSite.current
         migrateInactiveOfflineImages(

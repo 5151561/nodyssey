@@ -453,7 +453,7 @@ class IosAppContainer(
     internal fun migrateOfflineImages() {
         appScope.launch(dispatchers.io) {
             runCatchingExceptCancellation {
-                if (offlineFileStore.needsLegacyMigration) offlineLibrary.ensureLegacyMigrated()
+                if (offlineFileStore.legacyImages?.pending == true) offlineLibrary.ensureLegacyMigrated()
             }
             migrateInactiveOfflineImages(
                 active = ActiveSite.current,

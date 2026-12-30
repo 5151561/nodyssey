@@ -188,7 +188,8 @@ class OfflineSiteIsolationTest {
             val deepFloodLibrary =
                 library(deepFloodDb, FakePostRemoteDataSource(), deepFloodFiles, testPreferenceStore(backgroundScope))
 
-            assertTrue(deepFloodFiles.needsLegacyMigration)
+            val migration = requireNotNull(deepFloodFiles.legacyImages)
+            assertTrue(migration.pending)
             assertNull(deepFloodFiles.fileOf(sharedUrl))
 
             // Reading a stored DeepFlood page triggers migration before images are loaded.
@@ -212,13 +213,13 @@ class OfflineSiteIsolationTest {
             assertArrayEquals(sharedBytes, legacyStore.fileOf(sharedUrl)!!.readBytes())
 
             // Migration is marked complete and persisted across store instances.
-            assertFalse(deepFloodFiles.needsLegacyMigration)
+            assertFalse(migration.pending)
             val restartedStore =
                 AndroidOfflineFileStore(
                     root = File(filesDir, "offline-deepflood"),
                     legacyRoot = File(filesDir, "offline"),
                 )
-            assertFalse(restartedStore.needsLegacyMigration)
+            assertFalse(restartedStore.legacyImages!!.pending)
         }
 
     @Test
@@ -229,7 +230,7 @@ class OfflineSiteIsolationTest {
         val bytes = "only".encodeToByteArray()
         legacy.write(name, bytes)
         val node = AndroidOfflineFileStore.of(filesDir, Site.NODESEEK)
-        node.migrateFromLegacy(listOf(name))
+        node.legacyImages!!.migrate(listOf(name))
         var opened = false
         suspend fun checkInactive(listFiles: () -> Collection<String>) {
             migrateInactiveOfflineImages(
@@ -266,7 +267,7 @@ class OfflineSiteIsolationTest {
             db.close()
         }
         assertTrue(context.getDatabasePath(databaseFileName(Site.DEEPFLOOD)).isFile)
-        AndroidOfflineFileStore.of(filesDir, Site.NODESEEK).migrateFromLegacy(emptyList())
+        AndroidOfflineFileStore.of(filesDir, Site.NODESEEK).legacyImages!!.migrate(emptyList())
         migrateInactiveOfflineImages(
             active = ActiveSite.current,
             filesFor = { AndroidOfflineFileStore.of(filesDir, it) },
@@ -310,17 +311,18 @@ class OfflineSiteIsolationTest {
         val name = legacy.nameOf(url)
         val bytes = "retry".encodeToByteArray()
         legacy.write(name, bytes)
-        AndroidOfflineFileStore.of(filesDir, Site.DEEPFLOOD).migrateFromLegacy(emptyList())
+        AndroidOfflineFileStore.of(filesDir, Site.DEEPFLOOD).legacyImages!!.migrate(emptyList())
         val node = AndroidOfflineFileStore.of(filesDir, Site.NODESEEK)
         val blocked = File(node.root, "images/$name")
         assertTrue(blocked.mkdirs())
-        node.migrateFromLegacy(listOf(name))
-        assertTrue(node.needsLegacyMigration)
+        val migration = requireNotNull(node.legacyImages)
+        migration.migrate(listOf(name))
+        assertTrue(migration.pending)
         assertTrue(File(filesDir, "offline/images/$name").isFile)
 
         assertTrue(blocked.delete())
         val restarted = AndroidOfflineFileStore(node.root, legacy.root)
-        restarted.migrateFromLegacy(listOf(name))
+        restarted.legacyImages!!.migrate(listOf(name))
         assertArrayEquals(bytes, requireNotNull(restarted.fileOf(url)).readBytes())
         assertFalse(File(filesDir, "offline/images").exists())
     }
@@ -344,13 +346,14 @@ class OfflineSiteIsolationTest {
 
         val avatar = "https://img.example/avatar.png"
         assertEquals(avatar, load(avatar))
-        assertTrue(files.needsLegacyMigration)
+        val migration = requireNotNull(files.legacyImages)
+        assertTrue(migration.pending)
         val target = File(files.root, "images/$name")
         assertTrue(target.mkdirs())
         assertEquals(url, load(url))
         assertTrue(target.delete())
         assertEquals(url, load(url))
-        assertTrue(files.needsLegacyMigration)
+        assertTrue(migration.pending)
         clock.advanceBy(60_000L)
         assertEquals(target, load(url))
         assertArrayEquals(byteArrayOf(7), target.readBytes())

@@ -80,22 +80,17 @@ class RoomOfflineLibrary(
     private val legacyMigrationMutex = Mutex()
     private var lastMigrationAttempt: Long? = null
 
-    /**
-     * Copies pre-existing offline images referenced by this site's database out of the legacy
-     * shared `offline/images` directory into this site's isolated store, once.
-     *
-     * Cheap on every call after migration: a single check of
-     * [OfflineFileStore.needsLegacyMigration] before touching a dispatcher, lock, or database.
-     */
+    /** Serialize migration with clearAll so a late copy cannot restore cleared files. */
     suspend fun ensureLegacyMigrated() {
-        if (!files.needsLegacyMigration) return
+        val legacy = files.legacyImages ?: return
+        if (!legacy.pending) return
         withContext(dispatchers.io) {
             legacyMigrationMutex.withLock {
-                if (!files.needsLegacyMigration) return@withLock
+                if (!legacy.pending) return@withLock
                 // A full disk must not trigger another scan for each waiting image.
                 val now = clock.nowMillis()
                 if (lastMigrationAttempt?.let { now - it in 0L until 60_000L } == true) return@withLock
-                files.migrateFromLegacy(dao.liveFileNames())
+                legacy.migrate(dao.liveFileNames())
                 lastMigrationAttempt = clock.nowMillis()
             }
         }
@@ -188,9 +183,7 @@ class RoomOfflineLibrary(
             legacyMigrationMutex.withLock {
                 dao.deleteAll()
                 files.clear()
-                if (files.needsLegacyMigration) {
-                    files.migrateFromLegacy(emptyList())
-                }
+                files.legacyImages?.migrate(emptyList())
             }
         }
     }

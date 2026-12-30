@@ -30,7 +30,7 @@ class LegacyOfflineImages(
             return false
         }
 
-    fun contains(name: String): Boolean = pending && fs.metadataOrNull(source / name)?.isRegularFile == true
+    internal fun contains(name: String): Boolean = fs.metadataOrNull(source / name)?.isRegularFile == true
 
     /** Called under the active library's mutex or by the single inactive-site startup task. */
     fun migrate(fileNames: Collection<String>) {
