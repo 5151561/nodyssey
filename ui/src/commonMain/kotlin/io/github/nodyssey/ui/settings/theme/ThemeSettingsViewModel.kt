@@ -6,11 +6,8 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import io.github.nodyssey.data.settings.ColorSource
-import io.github.nodyssey.data.settings.HomePostLayout
 import io.github.nodyssey.data.settings.PaletteStyle
-import io.github.nodyssey.data.settings.SettingsGroupStyle
 import io.github.nodyssey.data.settings.SettingsRepository
-import io.github.nodyssey.data.settings.ThemeAppearance
 import io.github.nodyssey.data.settings.ThemePackId
 import io.github.nodyssey.data.settings.UserSettings
 import io.github.nodyssey.di.AppContainer
@@ -64,24 +61,12 @@ class ThemeSettingsViewModel(
         viewModelScope.launch { settings.setWallpaperAutoUpdate(value) }
     }
 
-    fun applyThemePack(pack: ThemePackId, keepPersonalPalette: Boolean) {
-        viewModelScope.launch { settings.applyThemePack(pack, keepPersonalPalette) }
+    fun setThemePack(pack: ThemePackId) {
+        viewModelScope.launch { settings.setThemePack(pack) }
     }
 
     fun setPersonalPalette(enabled: Boolean) {
         viewModelScope.launch { settings.setPersonalPalette(enabled) }
-    }
-
-    fun setThemeAppearance(value: ThemeAppearance?) {
-        viewModelScope.launch { settings.setThemeAppearance(value) }
-    }
-
-    fun setSettingsGroupStyle(value: SettingsGroupStyle?) {
-        viewModelScope.launch { settings.setSettingsGroupStyle(value) }
-    }
-
-    fun setHomePostLayout(value: HomePostLayout?) {
-        viewModelScope.launch { settings.setHomePostLayout(value) }
     }
 
     fun setPaletteStyle(value: PaletteStyle) {

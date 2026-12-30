@@ -1,16 +1,20 @@
-# 多主题架构
+# 整套主题
 
-「设置 → 外观 → 主题」可应用 **Plaza 经典**（原外观）或 **夜航**（雾靛、利落字重和圆角、紧凑首页、分隔设置列表）。可选择整套应用，或沿用正在使用的自选配色。两种操作都恢复字体与圆角、首页帖子和设置分组为目标主题的默认样式；在同一主题内则可逐项混搭、逐项恢复「跟随整套主题」。开关「使用自选配色」只切换配色来源，不会删除已有颜色选择和「我的配色」。
+在「设置 → 外观 → 主题」选择 Plaza 经典或夜航后，字体、圆角、首页帖子排版和设置分组一起切换。开启「使用自选配色」后，切换主题会沿用当前配色。关闭开关即可使用主题自带的配色，已选颜色和收藏仍会保留。
 
-## 层次与优先级
+## 从设置到界面
 
-1. **存储**：`:shared/data/settings` 中 `ThemeProfile.kt` 和 `SettingsRepository` 持久化稳定 ID 与独立覆写。整套应用是一次 DataStore 原子编辑；任何预设/单项重置都不触碰收藏配色、明暗、阅读字号、单手模式、墨水屏、转场或其他业务设置。
-2. **解析**：`:ui/ui/settings/theme/NodysseyTheme.kt` 的 `ThemePacks` 是完整预设注册表，`resolveNodysseyTheme` 是纯裁决点。优先级是系统/墨水屏约束 → 用户覆写 → 当前主题默认。墨水屏仍强制浅色、纸面色和无动画；系统减少动态效果仍优先。没有减少动态效果时沿用原 Material Expressive 动效参数。动态配色的取样与系统色板在平台边界，回退仍使用解析后的种子。
-3. **装配**：根节点将解析后的语义值交给 `PlazaTheme`，继续用同一套导航树。配色、字体、圆角通过 Material 角色传递；阅读字号照原规则叠加。首页帖子和设置分组各读一个局部规格。帖子数据、点击、置顶、Paging 键、滚动和共享元素锚点在原宿主里，不进主题包；设置分组复用同一 Material 行、语义、事件和组合层级。
-4. **迁移**：空配置与未知预设 ID 回到 Plaza 经典；缺失或未知的单项 ID 跟随当前主题。之前的 `home_post_layout` 仍是单项覆写，原角色、动态与自定义颜色继续生效；旧存储只在确有非默认生效配色时视为开启自选。关闭自选不会改写旧色源、种子或收藏，重新开启即可继续用。解析不给磁盘写回，未识别的新 ID 也不会在读的时候被删。
+1. `:shared` 的 `SettingsRepository.setThemePack` 只写入稳定的 `theme_pack` ID。读取时，缺失或未知的 ID 回退到 Plaza 经典，磁盘上的值保持原样。旧版的 `home_post_layout`、`theme_appearance` 和 `theme_settings_group` 不再参与解析。没有配色开关记录的旧配置仍按原有色源、角色和色彩风格判断是否启用自选配色。
+2. `:ui` 的 [ThemePack.kt](../ui/src/commonMain/kotlin/io/github/nodyssey/ui/theme/ThemePack.kt) 把每个 ID 映射到一份不可变的主题定义。设置页从 `ThemePackId.entries` 生成选项，和应用根节点共用这份映射。
+3. [NodysseyTheme.kt](../ui/src/commonMain/kotlin/io/github/nodyssey/ui/settings/theme/NodysseyTheme.kt) 在导航树上方解析明暗、配色和动效。墨水屏优先使用浅色纸面和无动画，系统减少动态效果仍然生效。阅读字号、单手模式和配色偏好独立于主题。
+4. `PlazaTheme` 将颜色、字体和形状交给 Material。`LocalThemePack` 让首页和设置分组读取同一份主题定义。首页通过 `PostFrame` 排列头像、署名、标题和统计，分页占位也使用相同实现。置顶、点击、共享元素、分页键和滚动状态由原页面管理。设置分组直接使用 `GroupCard.divided`，保留行内状态和交互语义。
 
-## 扩展
+## 添加主题
 
-- **新增主题**：登记 `ThemePackId` 的稳定 ID；在 `ThemePacks.all` 注册名称、简介、配色与各槽默认，补全简中、繁中、英文，浅色和深色各验一次。不在设置页硬编码主题清单，不在业务页面判断预设名。
-- **新增变体或槽位**：优先复用现有语义规格。若确需新槽，增加独立类型与缺省回退、只在渲染该组件的位置订阅；在设置页增加「跟随整套主题」和显式选项，纳入整套应用的原子清理。用原有数据、动作、触摸目标和无障碍语义，不复制完整业务页面。
-- **验证**：跑 `spotlessCheck testDebugUnitTest testAndroidHostTest jvmTest :app:lintDebug :app:assembleDebug`，可用 `:ui:testAndroidHostTest -PrenderUi --tests '*ThemeSettingsScreenRenderTest' --tests '*PostListScreenRenderTest'` 对照深浅渲染。补反向混搭、未知 ID、重置和真实点击/滚动回归；动效是否等价仍需真机看起点、中途、中断和返回，宿主截图不能代替。
+在 `ThemePackId` 增加稳定 ID，在 `ThemePack.kt` 的穷尽式 `when` 中补齐定义，并提供简中、繁中和英文名称与简介。优先复用 Material 的主题参数和已有组件。只有布局结构确实不同，才像 [PostFrame.kt](../ui/src/commonMain/kotlin/io/github/nodyssey/ui/theme/PostFrame.kt) 一样提供新的排版实现。业务页面无需判断主题 ID。
+
+`ThemePackTest` 验证旧配置和偏好保留，`NodysseyThemeTest` 验证配色及系统约束，`ThemeSettingsScreenTest` 和 `PostListScreenTest` 覆盖实际切换、滚动和点击。需要对照深浅色时运行下列命令，输出在 `ui/build/outputs/renders/`。
+
+```sh
+./gradlew :ui:testAndroidHostTest -PrenderUi --tests '*ThemeSettingsScreenRenderTest' --tests '*PostListScreenRenderTest'
+```

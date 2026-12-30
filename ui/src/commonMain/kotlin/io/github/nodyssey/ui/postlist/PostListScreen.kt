@@ -93,7 +93,6 @@ import io.github.nodyssey.core.Site
 import io.github.nodyssey.data.Board
 import io.github.nodyssey.data.FeedPost
 import io.github.nodyssey.data.OfflineFirstPostRepository
-import io.github.nodyssey.data.settings.HomePostLayout
 import io.github.nodyssey.model.FeedSort
 import io.github.nodyssey.model.PostSummary
 import io.github.nodyssey.ui.common.BoardTag
@@ -142,6 +141,9 @@ import io.github.nodyssey.ui.resources.site_switch_signed_in_as
 import io.github.nodyssey.ui.resources.tab_profile
 import io.github.nodyssey.ui.settings.rememberSiteSwitch
 import io.github.nodyssey.ui.settings.siteSwitchRestartsApp
+import io.github.nodyssey.ui.theme.CardPostFrame
+import io.github.nodyssey.ui.theme.LocalThemePack
+import io.github.nodyssey.ui.theme.PostFrame
 import io.github.plaza.core.TimeFormat
 import io.github.plaza.core.net.SiteError
 import io.github.plaza.designsys.component.AppendSpinner
@@ -785,7 +787,7 @@ private fun BoardFeed(
                     size = CardAvatarSize,
                     urlAt = { index -> posts.peek(index)?.summary?.avatarUrl },
                 )
-                val homePostLayout = LocalHomePostLayout.current
+                val feedFrame = LocalThemePack.current.feedFrame
                 PullToRefreshBox(
                     isRefreshing = refreshState is LoadState.Loading,
                     onRefresh = posts::refresh,
@@ -820,14 +822,14 @@ private fun BoardFeed(
                             // one. Skipping it would collapse the space it is holding and
                             // undo the stable indices placeholders were turned on for.
                             when (val post = posts[index]) {
-                                null -> FeedRowPlaceholder(layout = homePostLayout)
+                                null -> FeedRowPlaceholder(frame = feedFrame)
 
                                 else ->
                                     PostRow(
                                         post = post,
                                         onClick = { onPostClick(post) },
                                         sharedWithThread = post.summary.postId == transitionPostId,
-                                        layout = homePostLayout,
+                                        frame = feedFrame,
                                     )
                             }
                         }
@@ -1302,7 +1304,7 @@ internal fun PostRow(
      * moment is a state the shared-element machinery has no answer for.
      */
     sharedWithThread: Boolean = false,
-    layout: HomePostLayout = HomePostLayout.CARD,
+    frame: PostFrame = CardPostFrame,
 ) {
     val summary = post.summary
     if (summary.isPinned) {
@@ -1311,8 +1313,7 @@ internal fun PostRow(
     }
     val labelSmall = MaterialTheme.typography.labelSmall
     val authorStyle = remember(labelSmall) { labelSmall.copy(fontWeight = FontWeight.SemiBold) }
-    PostFrame(
-        layout = layout,
+    frame.Content(
         modifier = modifier,
         onClick = onClick,
         avatar = {
@@ -1515,10 +1516,9 @@ private fun FeedSkeleton(modifier: Modifier = Modifier) {
 internal fun FeedRowPlaceholder(
     titleFraction: Float = 0.82f,
     metaFraction: Float = 0.48f,
-    layout: HomePostLayout = LocalHomePostLayout.current,
+    frame: PostFrame = LocalThemePack.current.feedFrame,
 ) {
-    PostFrame(
-        layout = layout,
+    frame.Content(
         avatar = {
             Box(
                 Modifier

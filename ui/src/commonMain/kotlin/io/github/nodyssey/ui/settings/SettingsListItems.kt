@@ -18,7 +18,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -32,10 +31,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
-import io.github.nodyssey.data.settings.SettingsGroupStyle
 import io.github.nodyssey.ui.common.MediumButton
 import io.github.nodyssey.ui.common.MediumButtonStyle
 import io.github.nodyssey.ui.common.SelectableMenuItem
+import io.github.nodyssey.ui.theme.LocalThemePack
 import io.github.plaza.designsys.component.GroupCard
 import io.github.plaza.designsys.component.GroupedListItem
 import io.github.plaza.designsys.component.GroupedRow
@@ -43,8 +42,6 @@ import io.github.plaza.designsys.component.LayerPageGutter
 import io.github.plaza.designsys.component.PlazaFieldDefaults
 import io.github.plaza.designsys.component.groupedRowTitleStyle
 import io.github.plaza.designsys.theme.Spacing
-
-internal val LocalSettingsGroupStyle = compositionLocalOf { SettingsGroupStyle.CARDS }
 
 /**
  * One group: a single [GroupCard] around whatever it holds. Rows, but also the blocks that are not
@@ -57,7 +54,7 @@ internal fun SettingsGroup(
 ) {
     GroupCard(
         modifier = modifier,
-        divided = LocalSettingsGroupStyle.current == SettingsGroupStyle.DIVIDED,
+        divided = LocalThemePack.current.dividedSettings,
         content = content,
     )
 }

@@ -24,6 +24,7 @@ import io.github.nodyssey.ui.resources.settings_palette_style_neutral
 import io.github.nodyssey.ui.resources.settings_palette_style_soft
 import io.github.nodyssey.ui.resources.settings_palette_style_vibrant
 import io.github.nodyssey.ui.settings.DISABLED_ALPHA
+import io.github.nodyssey.ui.theme.pack
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -38,7 +39,7 @@ import org.jetbrains.compose.resources.stringResource
  */
 @Composable
 fun themeSummary(settings: UserSettings): String {
-    val pack = stringResource(ThemePacks[settings.themePack].name)
+    val pack = stringResource(settings.themePack.pack.name)
     if (!settings.usesPersonalPalette) return pack
     val colour =
         when (settings.colorSource) {

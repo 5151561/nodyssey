@@ -8,74 +8,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import io.github.nodyssey.data.settings.ColorSource
-import io.github.nodyssey.data.settings.HomePostLayout
-import io.github.nodyssey.data.settings.PaletteStyle
-import io.github.nodyssey.data.settings.SettingsGroupStyle
 import io.github.nodyssey.data.settings.SettingsRepository
-import io.github.nodyssey.data.settings.ThemeAppearance
 import io.github.nodyssey.data.settings.ThemeMode
 import io.github.nodyssey.data.settings.ThemePackId
 import io.github.nodyssey.data.settings.UserSettings
 import io.github.nodyssey.ui.common.rememberReducedMotionEnabled
-import io.github.nodyssey.ui.postlist.LocalHomePostLayout
-import io.github.nodyssey.ui.resources.Res
-import io.github.nodyssey.ui.resources.theme_pack_night_harbor
-import io.github.nodyssey.ui.resources.theme_pack_night_harbor_caption
-import io.github.nodyssey.ui.resources.theme_pack_plaza
-import io.github.nodyssey.ui.resources.theme_pack_plaza_caption
-import io.github.nodyssey.ui.settings.LocalSettingsGroupStyle
+import io.github.nodyssey.ui.theme.LocalThemePack
+import io.github.nodyssey.ui.theme.ResolvedPalette
+import io.github.nodyssey.ui.theme.ThemePack
+import io.github.nodyssey.ui.theme.pack
 import io.github.plaza.designsys.theme.PlazaCharacterPalette
 import io.github.plaza.designsys.theme.PlazaTheme
-import org.jetbrains.compose.resources.StringResource
-
-internal data class ThemePack(
-    val id: ThemePackId,
-    val name: StringResource,
-    val caption: StringResource,
-    val palette: ResolvedPalette,
-    val appearance: ThemeAppearance,
-    val posts: HomePostLayout,
-    val settingsGroups: SettingsGroupStyle,
-)
-
-internal object ThemePacks {
-    val all: List<ThemePack> =
-        listOf(
-            ThemePack(
-                id = ThemePackId.PLAZA,
-                name = Res.string.theme_pack_plaza,
-                caption = Res.string.theme_pack_plaza_caption,
-                palette = ResolvedPalette(SettingsRepository.DEFAULT_SEED_COLOR, PaletteStyle.SOFT),
-                appearance = ThemeAppearance.SOFT,
-                posts = HomePostLayout.CARD,
-                settingsGroups = SettingsGroupStyle.CARDS,
-            ),
-            ThemePack(
-                id = ThemePackId.NIGHT_HARBOR,
-                name = Res.string.theme_pack_night_harbor,
-                caption = Res.string.theme_pack_night_harbor_caption,
-                palette = ResolvedPalette(0xFF414F9E.toInt(), PaletteStyle.NEUTRAL),
-                appearance = ThemeAppearance.EDITORIAL,
-                posts = HomePostLayout.COMPACT,
-                settingsGroups = SettingsGroupStyle.DIVIDED,
-            ),
-        )
-    private val byId = all.associateBy(ThemePack::id)
-
-    init {
-        check(all.size == byId.size && ThemePackId.entries.all { it in byId })
-    }
-
-    operator fun get(id: ThemePackId): ThemePack = byId.getValue(id)
-}
-
-@Immutable
-internal data class ResolvedPalette(
-    val seed: Int,
-    val style: PaletteStyle,
-    val character: PlazaCharacterPalette? = null,
-    val useSystemPalette: Boolean = false,
-)
 
 @Immutable
 internal data class ResolvedNodysseyTheme(
@@ -83,19 +26,17 @@ internal data class ResolvedNodysseyTheme(
     val eink: Boolean,
     val reduceMotion: Boolean,
     val palette: ResolvedPalette,
-    val appearance: ThemeAppearance,
-    val posts: HomePostLayout,
-    val settingsGroups: SettingsGroupStyle,
+    val pack: ThemePack,
 )
 
-/** The only place where a pack, user overrides and platform policy are combined. No platform I/O. */
+/** The only place where a pack, personal colours and platform policy are combined. No platform I/O. */
 internal fun resolveNodysseyTheme(
     settings: UserSettings,
     systemDark: Boolean,
     systemReduceMotion: Boolean,
     wallpaperLead: Int? = null,
 ): ResolvedNodysseyTheme {
-    val pack = ThemePacks[settings.themePack]
+    val pack = settings.themePack.pack
     val eink = settings.einkMode
     return ResolvedNodysseyTheme(
         dark = !eink && when (settings.themeMode) {
@@ -108,13 +49,11 @@ internal fun resolveNodysseyTheme(
         // PlazaTheme supplies the actual e-ink scheme. Don't pass dynamic/character inputs in this
         // branch; their settings remain available as soon as the reader leaves e-ink.
         palette = when {
-            eink -> ThemePacks[ThemePackId.PLAZA].palette
+            eink -> ThemePackId.PLAZA.pack.palette
             settings.usesPersonalPalette -> personalPalette(settings, wallpaperLead)
             else -> pack.palette
         },
-        appearance = settings.themeAppearance ?: pack.appearance,
-        posts = settings.homePostLayout ?: pack.posts,
-        settingsGroups = settings.settingsGroupStyle ?: pack.settingsGroups,
+        pack = pack,
     )
 }
 
@@ -178,12 +117,11 @@ internal fun NodysseyTheme(
         oneHandMode = oneHandMode,
         reducedMotion = theme.reduceMotion,
         einkMode = theme.eink,
-        typography = theme.appearance.typography,
-        shapes = theme.appearance.shapes,
+        typography = theme.pack.typography,
+        shapes = theme.pack.shapes,
     ) {
         CompositionLocalProvider(
-            LocalHomePostLayout provides theme.posts,
-            LocalSettingsGroupStyle provides theme.settingsGroups,
+            LocalThemePack provides theme.pack,
             content = content,
         )
     }

@@ -76,11 +76,8 @@ class SettingsRepository(
                 paletteStyle = preferences[KEY_PALETTE_STYLE]
                     ?.let { runCatching { PaletteStyle.valueOf(it) }.getOrNull() }
                     ?: PaletteStyle.SOFT,
-                homePostLayout = HomePostLayout.fromId(preferences[KEY_HOME_POST_LAYOUT]),
                 themePack = ThemePackId.fromId(preferences[KEY_THEME_PACK]),
                 personalPalette = preferences[KEY_PERSONAL_PALETTE],
-                themeAppearance = ThemeAppearance.fromId(preferences[KEY_THEME_APPEARANCE]),
-                settingsGroupStyle = SettingsGroupStyle.fromId(preferences[KEY_SETTINGS_GROUP_STYLE]),
                 savedThemes = decodeSavedThemes(preferences[KEY_SAVED_THEMES]),
                 fontScale = preferences[KEY_FONT_SCALE] ?: 1f,
                 oneHandMode = preferences[KEY_ONE_HAND_MODE] ?: true,
@@ -225,24 +222,9 @@ class SettingsRepository(
     suspend fun setWallpaperAutoUpdate(enabled: Boolean) =
         edit { it[KEY_WALLPAPER_AUTO_UPDATE] = enabled }
 
-    suspend fun applyThemePack(pack: ThemePackId, keepPersonalPalette: Boolean) = edit {
-        it[KEY_THEME_PACK] = pack.id
-        it.remove(KEY_THEME_APPEARANCE)
-        it.remove(KEY_HOME_POST_LAYOUT)
-        it.remove(KEY_SETTINGS_GROUP_STYLE)
-        if (!keepPersonalPalette) it[KEY_PERSONAL_PALETTE] = false
-    }
+    suspend fun setThemePack(pack: ThemePackId) = edit { it[KEY_THEME_PACK] = pack.id }
 
     suspend fun setPersonalPalette(enabled: Boolean) = edit { it[KEY_PERSONAL_PALETTE] = enabled }
-
-    suspend fun setThemeAppearance(appearance: ThemeAppearance?) =
-        edit { if (appearance == null) it.remove(KEY_THEME_APPEARANCE) else it[KEY_THEME_APPEARANCE] = appearance.id }
-
-    suspend fun setHomePostLayout(layout: HomePostLayout?) =
-        edit { if (layout == null) it.remove(KEY_HOME_POST_LAYOUT) else it[KEY_HOME_POST_LAYOUT] = layout.id }
-
-    suspend fun setSettingsGroupStyle(style: SettingsGroupStyle?) =
-        edit { if (style == null) it.remove(KEY_SETTINGS_GROUP_STYLE) else it[KEY_SETTINGS_GROUP_STYLE] = style.id }
 
     /** 色彩风格 — how far the generated scheme travels from whichever seed is in force. */
     suspend fun setPaletteStyle(style: PaletteStyle) = edit { it[KEY_PALETTE_STYLE] = style.name }
@@ -666,9 +648,6 @@ class SettingsRepository(
         private val KEY_WALLPAPER_AUTO_UPDATE = booleanPreferencesKey("wallpaper_auto_update")
         private val KEY_THEME_PACK = stringPreferencesKey("theme_pack")
         private val KEY_PERSONAL_PALETTE = booleanPreferencesKey("theme_personal_palette")
-        private val KEY_THEME_APPEARANCE = stringPreferencesKey("theme_appearance")
-        private val KEY_SETTINGS_GROUP_STYLE = stringPreferencesKey("theme_settings_group")
-        private val KEY_HOME_POST_LAYOUT = stringPreferencesKey("home_post_layout")
         private val KEY_PALETTE_STYLE = stringPreferencesKey("palette_style")
         private val KEY_SAVED_THEMES = stringPreferencesKey("saved_themes")
 
@@ -1015,12 +994,9 @@ data class UserSettings(
      * 通知 is where the blank is most often taken for a layout bug, so it is where the note sits.
      */
     val oneHandTipDismissed: Boolean = false,
-    val homePostLayout: HomePostLayout? = null,
     val themePack: ThemePackId = ThemePackId.PLAZA,
     // Null is a pre-pack store; use its existing colour choice if it differs from factory settings.
     val personalPalette: Boolean? = null,
-    val themeAppearance: ThemeAppearance? = null,
-    val settingsGroupStyle: SettingsGroupStyle? = null,
 ) {
     val usesPersonalPalette: Boolean
         get() = personalPalette ?: (
@@ -1036,17 +1012,6 @@ data class UserSettings(
  * reads as [SYSTEM] again, which is what that setting was asking for anyway.
  */
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
-
-/** A component preference, independent of the palette source and its saved colours. */
-enum class HomePostLayout(val id: String) {
-    CARD("card"),
-    COMPACT("compact"),
-    ;
-
-    companion object {
-        fun fromId(id: String?): HomePostLayout? = entries.firstOrNull { it.id == id }
-    }
-}
 
 /**
  * Where the seed comes from: one of the six presets, the system wallpaper (API 31+), or a colour the

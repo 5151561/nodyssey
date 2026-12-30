@@ -50,12 +50,9 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.nodyssey.data.settings.ColorSource
-import io.github.nodyssey.data.settings.HomePostLayout
 import io.github.nodyssey.data.settings.PaletteStyle
 import io.github.nodyssey.data.settings.SavedTheme
-import io.github.nodyssey.data.settings.SettingsGroupStyle
 import io.github.nodyssey.data.settings.SettingsRepository
-import io.github.nodyssey.data.settings.ThemeAppearance
 import io.github.nodyssey.data.settings.ThemePackId
 import io.github.nodyssey.data.settings.UserSettings
 import io.github.nodyssey.ui.common.longPressToEdit
@@ -111,11 +108,8 @@ fun ThemeSettingsRoute(
         onPresetSelected = viewModel::selectPreset,
         onCustomSeedSelected = viewModel::selectCustomSeed,
         onPaletteStyleChange = viewModel::setPaletteStyle,
-        onHomePostLayoutChange = viewModel::setHomePostLayout,
-        onApplyPack = viewModel::applyThemePack,
+        onThemePackChange = viewModel::setThemePack,
         onPersonalPaletteChange = viewModel::setPersonalPalette,
-        onThemeAppearanceChange = viewModel::setThemeAppearance,
-        onSettingsGroupStyleChange = viewModel::setSettingsGroupStyle,
         onSaveTheme = viewModel::saveTheme,
         onDeleteTheme = viewModel::deleteTheme,
         onWallpaperSeedSelected = viewModel::selectWallpaperSeed,
@@ -140,11 +134,8 @@ fun ThemeSettingsScreen(
     onSaveTheme: (String, Int) -> Unit,
     onDeleteTheme: (Int) -> Unit,
     modifier: Modifier = Modifier,
-    onHomePostLayoutChange: (HomePostLayout?) -> Unit = {},
-    onApplyPack: (ThemePackId, Boolean) -> Unit = { _, _ -> },
+    onThemePackChange: (ThemePackId) -> Unit = {},
     onPersonalPaletteChange: (Boolean) -> Unit = {},
-    onThemeAppearanceChange: (ThemeAppearance?) -> Unit = {},
-    onSettingsGroupStyleChange: (SettingsGroupStyle?) -> Unit = {},
     onWallpaperSeedSelected: (Int) -> Unit = {},
     onWallpaperSystemPaletteChange: (Boolean) -> Unit = {},
     onWallpaperAutoUpdateChange: (Boolean) -> Unit = {},
@@ -183,7 +174,7 @@ fun ThemeSettingsScreen(
                 .padding(SettingsPagePadding),
             verticalArrangement = Arrangement.spacedBy(SettingsItemGap),
         ) {
-            ThemePackPicker(settings, onApplyPack)
+            ThemePackPicker(settings.themePack, onThemePackChange)
 
             SettingsGroup {
                 GroupedRow(
@@ -239,13 +230,6 @@ fun ThemeSettingsScreen(
                     onCreate = { sheet = SeedSheetMode.NEW },
                 )
             }
-
-            ThemeStylePickers(
-                settings = settings,
-                onAppearanceChange = onThemeAppearanceChange,
-                onHomePostLayoutChange = onHomePostLayoutChange,
-                onSettingsGroupStyleChange = onSettingsGroupStyleChange,
-            )
 
             SectionLabel(stringResource(Res.string.settings_theme_preview))
             ThemePreviewCard()

@@ -15,7 +15,6 @@ import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import io.github.nodyssey.data.Board
 import io.github.nodyssey.data.FeedPost
-import io.github.nodyssey.data.settings.HomePostLayout
 import io.github.nodyssey.data.settings.ThemePackId
 import io.github.nodyssey.data.settings.UserSettings
 import io.github.nodyssey.model.PostSummary
@@ -89,14 +88,6 @@ class PostListScreenRenderTest {
         composeRule.setContent { Screen(darkTheme = false) }
 
         composeRule.onRoot().captureRender("post-list-light")
-    }
-
-    @Test
-    fun `the compact feed in light`() {
-        composeRule.setContent {
-            Screen(darkTheme = false, settings = UserSettings(homePostLayout = HomePostLayout.COMPACT))
-        }
-        composeRule.onRoot().captureRender("post-list-compact-light")
     }
 
     @Test

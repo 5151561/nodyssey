@@ -12,10 +12,8 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.nodyssey.data.settings.ColorSource
-import io.github.nodyssey.data.settings.HomePostLayout
 import io.github.nodyssey.data.settings.PaletteStyle
 import io.github.nodyssey.data.settings.SavedTheme
-import io.github.nodyssey.data.settings.SettingsGroupStyle
 import io.github.nodyssey.data.settings.SettingsRepository
 import io.github.nodyssey.data.settings.ThemePackId
 import io.github.nodyssey.data.settings.UserSettings
@@ -103,20 +101,7 @@ class ThemeSettingsScreenTest {
     }
 
     @Test
-    fun `a fixed character locks colour generation but still allows a compact feed`() {
-        val selected = mutableListOf<HomePostLayout?>()
-        setScreen(
-            settings = UserSettings(colorSource = ColorSource.PRESET, presetId = "miku"),
-            onHomePostLayoutChange = { selected += it },
-            onPaletteStyleChange = { error("changing layout must not change the palette") },
-        )
-        composeRule.onNodeWithText("首页帖子布局").performScrollTo().performClick()
-        composeRule.onNodeWithText("紧凑列表").performClick()
-        assertEquals(listOf(HomePostLayout.COMPACT), selected)
-    }
-
-    @Test
-    fun `the theme route keeps a palette during pack apply and restores independent defaults`() {
+    fun `the theme route switches immediately and toggles the saved palette independently`() {
         val io = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         try {
             val repository = SettingsRepository(
@@ -124,7 +109,6 @@ class ThemeSettingsScreenTest {
             )
             val initial = runBlocking {
                 repository.selectPresetColor("miku")
-                repository.setHomePostLayout(HomePostLayout.CARD)
                 repository.settings.first()
             }
             val viewModel = ThemeSettingsViewModel(repository)
@@ -136,24 +120,14 @@ class ThemeSettingsScreenTest {
             }
             composeRule.onNodeWithText("整套主题").performScrollTo().performClick()
             composeRule.onNodeWithText("夜航").performClick()
-            composeRule.onNodeWithText("应用并保留自选配色").performClick()
             awaitSettings(repository) { it.themePack == ThemePackId.NIGHT_HARBOR }
 
-            composeRule.onNodeWithText("设置分组").performScrollTo().performClick()
-            composeRule.onNodeWithText("浮层卡片", substring = false).performClick()
-            awaitSettings(repository) { it.settingsGroupStyle == SettingsGroupStyle.CARDS }
+            assertEquals(initial.copy(themePack = ThemePackId.NIGHT_HARBOR), runBlocking { repository.settings.first() })
 
-            val mixed = runBlocking { repository.settings.first() }
-            assertEquals("miku", mixed.presetId)
-            assertEquals(true, mixed.usesPersonalPalette)
-            assertNull(mixed.homePostLayout)
-
-            composeRule.onNodeWithText("恢复这套主题的默认样式").performScrollTo().performClick()
-            composeRule.onNodeWithText("应用整套").performClick()
+            composeRule.onNodeWithText("使用自选配色").performScrollTo().performClick()
             awaitSettings(repository) { !it.usesPersonalPalette }
             val restored = runBlocking { repository.settings.first() }
             assertEquals(ThemePackId.NIGHT_HARBOR, restored.themePack)
-            assertNull(restored.settingsGroupStyle)
             assertEquals("miku", restored.presetId)
 
             composeRule.onNodeWithText("使用自选配色").performScrollTo().performClick()
@@ -177,7 +151,6 @@ class ThemeSettingsScreenTest {
     private fun setScreen(
         settings: UserSettings = UserSettings(seedColor = SettingsRepository.DEFAULT_SEED_COLOR),
         onPaletteStyleChange: (PaletteStyle) -> Unit = {},
-        onHomePostLayoutChange: (HomePostLayout?) -> Unit = {},
     ) {
         composeRule.setContent {
             PlazaTheme {
@@ -188,7 +161,6 @@ class ThemeSettingsScreenTest {
                     onPresetSelected = {},
                     onCustomSeedSelected = {},
                     onPaletteStyleChange = onPaletteStyleChange,
-                    onHomePostLayoutChange = onHomePostLayoutChange,
                     onSaveTheme = { _, _ -> },
                     onDeleteTheme = {},
                 )
