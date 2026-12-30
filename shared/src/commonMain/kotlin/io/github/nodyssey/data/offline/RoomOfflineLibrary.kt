@@ -423,7 +423,10 @@ class RoomOfflineLibrary(
                 rows += OfflineImageEntity(postId = postId, url = url, fileName = name, bytes = known.bytes)
             } else {
                 delayBetweenRequests()
+                if (!stillWanted(postId)) return true
                 val bytes = runCatchingExceptCancellation { images.fetch(url, maxImageBytes) }.getOrNull()
+                // Cancel and clearAll can sweep the directory while the request is in flight.
+                if (!stillWanted(postId)) return true
                 if (bytes != null) {
                     if (!files.hasRoomFor(bytes.size.toLong())) return false
                     // The write is the second half of the same question. Free space cannot be

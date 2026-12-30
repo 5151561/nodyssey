@@ -339,6 +339,24 @@ class OfflineLibraryTest {
         }
 
     @Test
+    fun `cancelling during an image fetch discards the response and skips the remaining pictures`() =
+        runTest {
+            val urls = listOf("https://img.example/a.png", "https://img.example/b.png")
+            val body = FakePostRemoteDataSource.content("pictures").copy(nodes = urls.map { RichNode.BlockImage(it, alt = null) })
+            remote.detailResult = { postId, page ->
+                FakePostRemoteDataSource.detail(postId, page, commentCount = 0, totalPages = 1).copy(body = body)
+            }
+            val library = library(testPreferenceStore(backgroundScope))
+            images.onFetch = { library.cancel(8L) }
+
+            library.download(listOf(8L))
+            library.drainQueue()
+
+            assertEquals(listOf(urls.first()), images.fetched)
+            assertTrue(urls.none(files::hasStored))
+        }
+
+    @Test
     fun `pictures are stored once and shared between the threads that use them`() =
         runTest {
             remote.detailResult = { postId, page ->
@@ -493,6 +511,7 @@ class OfflineLibraryTest {
     }
 
     private class FakeImageSource : OfflineImageSource {
+        var onFetch: suspend () -> Unit = {}
         val fetched = mutableListOf<String>()
         val bytes = ByteArray(64) { it.toByte() }
 
@@ -501,6 +520,7 @@ class OfflineLibraryTest {
             maxBytes: Long,
         ): ByteArray? {
             fetched += url
+            onFetch()
             return bytes
         }
     }
