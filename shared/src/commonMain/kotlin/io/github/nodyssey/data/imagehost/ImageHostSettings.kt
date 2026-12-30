@@ -24,25 +24,19 @@ import okio.IOException
 class LegacyNodeImageKeyMigration(
     /** Reads the old store. A parameter so this can be exercised without a DataStore at all. */
     private val readLegacyKey: suspend () -> String?,
-    /** Removes the old store when its contents are corrupt and unrecoverable. */
-    private val clearCorruptLegacy: suspend () -> Unit = {},
 ) : DataMigration<Preferences> {
-    private var corruptLegacyDetected = false
-
     // The selected-provider key is the marker: it is written by the migration and by every save, so
     // its absence means this store has never been used, and its presence means the copy already ran.
     override suspend fun shouldMigrate(currentData: Preferences): Boolean =
         currentData[ImageHostKeys.SELECTED] == null
 
     override suspend fun migrate(currentData: Preferences): Preferences {
-        corruptLegacyDetected = false
         // Only a genuinely corrupt legacy store is treated as absent: transient I/O failures and
         // coroutine cancellation must propagate so `SELECTED` is not written prematurely and
         // DataStore retries migration on the next read.
         val legacyKey = try {
             readLegacyKey()
         } catch (_: CorruptionException) {
-            corruptLegacyDetected = true
             null
         }?.trim()?.ifBlank { null }
 
@@ -52,15 +46,8 @@ class LegacyNodeImageKeyMigration(
         }
     }
 
-    // Valid plaintext keys are removed by [LegacyNodeImageCleanupMigration] only after encryption
-    // succeeds and lands on disk; corrupt legacy files have no recoverable key and can be dropped
-    // once `SELECTED` is persisted.
-    override suspend fun cleanUp() {
-        if (corruptLegacyDetected) {
-            corruptLegacyDetected = false
-            clearCorruptLegacy()
-        }
-    }
+    // The final migration handles both corrupt stores and successfully encrypted keys.
+    override suspend fun cleanUp() = Unit
 }
 
 /**
@@ -153,24 +140,6 @@ class LegacyNodeImageCleanupMigration(
     }
 }
 
-/**
- * Wraps this store so writes that leave it migrated and without a plaintext NodeImage credential
- * (such as disconnecting NodeImage or saving an encrypted replacement after an earlier keystore
- * failure) clear the legacy `nodeimage` store immediately instead of waiting for the next launch.
- */
-fun DataStore<Preferences>.withLegacyNodeImageCleanup(
-    hasLegacyStore: suspend () -> Boolean,
-    clearLegacyStore: suspend () -> Unit,
-): DataStore<Preferences> = object : DataStore<Preferences> by this {
-    override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences {
-        val updated = this@withLegacyNodeImageCleanup.updateData(transform)
-        if (updated.isSafeToClearLegacyNodeImage() && hasLegacyStore()) {
-            clearLegacyStore()
-        }
-        return updated
-    }
-}
-
 private fun Preferences.isSafeToClearLegacyNodeImage(): Boolean =
     this[ImageHostKeys.SELECTED] != null &&
         !this[ImageHostKeys.token(ImageHostProvider.NODE_IMAGE)].orEmpty().isPlaintextSecret()
@@ -214,6 +183,7 @@ class DataStoreImageHostSettings(
     private val dataStore: DataStore<Preferences>,
     /** The same cipher [ImageHostSecretEncryptionMigration] runs with, unless a test says otherwise. */
     private val cipher: SecretCipher,
+    private val clearLegacyStore: suspend () -> Unit = {},
 ) : ImageHostSettings {
     private val preferences: Flow<Preferences> = dataStore.data
         .catch { throwable -> if (throwable is IOException) emit(emptyPreferences()) else throw throwable }
@@ -229,7 +199,7 @@ class DataStoreImageHostSettings(
     }
 
     override suspend fun save(config: ImageHostConfig) {
-        dataStore.edit { preferences ->
+        val updated = dataStore.edit { preferences ->
             preferences.putSecret(ImageHostKeys.token(config.provider), config.token)
             preferences[ImageHostKeys.siteUrl(config.provider)] = config.siteUrl.normalizedSiteUrl()
             if (config.provider != ImageHostProvider.CUSTOM) return@edit
@@ -240,25 +210,14 @@ class DataStoreImageHostSettings(
             preferences[ImageHostKeys.CUSTOM_URL_PATH] = config.custom.urlPath.trim()
             preferences[ImageHostKeys.CUSTOM_URL_PREFIX] = config.custom.urlPrefix.trim()
         }
+        if (config.provider == ImageHostProvider.NODE_IMAGE && updated.isSafeToClearLegacyNodeImage()) clearLegacyStore()
     }
 
     override suspend fun disconnect(provider: ImageHostProvider) {
-        dataStore.edit { preferences ->
+        val updated = dataStore.edit { preferences ->
             preferences.remove(ImageHostKeys.token(provider))
             if (provider != ImageHostProvider.CUSTOM) return@edit
-            // A custom host keeps its credential in one of two places, and which one is the user's
-            // choice: a header value, or a `token=…` line among the form fields. Both go — and so
-            // does the rest of the record, which is the one place this provider cannot be treated
-            // like the other five.
-            //
-            // For them the token *is* the connection: take it away and [ImageHostConfig.problem]
-            // answers MISSING_TOKEN, the host reads as 未连接, and the address left behind is a
-            // convenience for the next token. A custom host may legitimately need no credential at
-            // all, so the same clear leaves a configuration that is still complete — still
-            // `isConfigured`, still shown as 已连接 on the next visit, still the address every
-            // attachment goes to. That is the opposite of what 断开 says it does, and it left no way
-            // to remove a custom host at all: an empty address cannot be saved over it either,
-            // because saving validates first.
+            // Custom uploads can work without a token, so remove the whole configuration.
             preferences.remove(ImageHostKeys.siteUrl(provider))
             preferences.remove(ImageHostKeys.CUSTOM_FILE_FIELD)
             preferences.remove(ImageHostKeys.CUSTOM_HEADER_NAME)
@@ -267,23 +226,23 @@ class DataStoreImageHostSettings(
             preferences.remove(ImageHostKeys.CUSTOM_URL_PATH)
             preferences.remove(ImageHostKeys.CUSTOM_URL_PREFIX)
         }
+        if (provider == ImageHostProvider.NODE_IMAGE && updated.isSafeToClearLegacyNodeImage()) clearLegacyStore()
     }
 
     private fun Preferences.readConfig(provider: ImageHostProvider) = ImageHostConfig(
         provider = provider,
         siteUrl = this[ImageHostKeys.siteUrl(provider)].orEmpty(),
         token = secret(ImageHostKeys.token(provider)),
-        custom = CustomHostFields(
-            // Each falls back to the field's own default rather than to empty: an unset 取值路径
-            // should read `url`, which is what most uploaders answer with, not a blank that fails
-            // validation before the user has typed anything.
-            fileField = this[ImageHostKeys.CUSTOM_FILE_FIELD] ?: CustomHostFields().fileField,
-            headerName = this[ImageHostKeys.CUSTOM_HEADER_NAME].orEmpty(),
-            headerValue = secret(ImageHostKeys.CUSTOM_HEADER_VALUE),
-            formFields = secret(ImageHostKeys.CUSTOM_FORM_FIELDS),
-            urlPath = this[ImageHostKeys.CUSTOM_URL_PATH] ?: CustomHostFields().urlPath,
-            urlPrefix = this[ImageHostKeys.CUSTOM_URL_PREFIX].orEmpty(),
-        ),
+        custom = if (provider == ImageHostProvider.CUSTOM) readCustomFields() else CustomHostFields(),
+    )
+
+    private fun Preferences.readCustomFields() = CustomHostFields(
+        fileField = this[ImageHostKeys.CUSTOM_FILE_FIELD] ?: CustomHostFields().fileField,
+        headerName = this[ImageHostKeys.CUSTOM_HEADER_NAME].orEmpty(),
+        headerValue = secret(ImageHostKeys.CUSTOM_HEADER_VALUE),
+        formFields = secret(ImageHostKeys.CUSTOM_FORM_FIELDS),
+        urlPath = this[ImageHostKeys.CUSTOM_URL_PATH] ?: CustomHostFields().urlPath,
+        urlPrefix = this[ImageHostKeys.CUSTOM_URL_PREFIX].orEmpty(),
     )
 
     // Throw inside edit so DataStore rolls back the entire configuration, including the URL.

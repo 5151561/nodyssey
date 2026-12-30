@@ -273,7 +273,7 @@ fun ImageHostScreen(
                     }
                 },
                 actions = {
-                    if (!state.isLoading && !state.isSaving && state.connected && state.provider.browsable) {
+                    if (!state.isLoading && !state.isSaving && !state.isLoadingImages && state.connected && state.provider.browsable) {
                         IconButton(onClick = onRefresh) {
                             Icon(
                                 Icons.Default.Refresh,

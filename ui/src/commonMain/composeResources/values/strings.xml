@@ -1429,6 +1429,7 @@
 
     <string name="imagehost_key_save">保存并连接</string>
     <string name="imagehost_key_replace">保存</string>
+    <string name="imagehost_storage_error">无法写入图床设置，请重试</string>
     <string name="imagehost_key_saved">已保存</string>
     <string name="imagehost_key_cleared">已断开连接</string>
     <!-- 本机的密钥库（Android Keystore / iOS 钥匙串）拒绝写入时的结果：密钥没存下来，界面也不能说已保存。 -->

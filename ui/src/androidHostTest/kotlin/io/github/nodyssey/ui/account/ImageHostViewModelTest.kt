@@ -12,12 +12,12 @@ import io.github.nodyssey.data.imagehost.ImageHostRepository
 import io.github.nodyssey.data.imagehost.ImageHostUpload
 import io.github.nodyssey.ui.resources.Res
 import io.github.nodyssey.ui.resources.imagehost_key_not_stored
+import io.github.nodyssey.ui.resources.imagehost_storage_error
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
@@ -34,6 +34,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.io.IOException
 
 private const val KEY = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 private const val OTHER_KEY = "1|lskytokenthatisnothexadecimal"
@@ -247,7 +248,7 @@ class ImageHostViewModelTest {
             assertFalse(state.connected)
             assertEquals("", state.siteUrlInput)
             assertEquals(CustomHostFields(), state.custom)
-            assertFalse(repository.config(ImageHostProvider.CUSTOM).first().isConfigured)
+            assertEquals(ImageHostProvider.CUSTOM, repository.disconnected)
         }
 
     /**
@@ -450,6 +451,61 @@ class ImageHostViewModelTest {
         }
 
     @Test
+    fun `failed settings writes retain the connection and allow retry`() = runTest(dispatcher) {
+        val viewModel = ImageHostViewModel(repository)
+        advanceUntilIdle()
+        repository.writeFailure = IOException("disk full")
+        viewModel.updateToken(KEY)
+        viewModel.save()
+        advanceUntilIdle()
+        assertFalse(viewModel.uiState.value.isSaving)
+        assertEquals(KEY, viewModel.uiState.value.tokenInput)
+        assertEquals(AccountMessage.Info(Res.string.imagehost_storage_error), viewModel.uiState.value.message)
+
+        repository.writeFailure = null
+        viewModel.save()
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.connected)
+        repository.writeFailure = IOException("disk full")
+        viewModel.requestDisconnect()
+        viewModel.confirmDisconnect()
+        advanceUntilIdle()
+        assertFalse(viewModel.uiState.value.isSaving)
+        assertTrue(viewModel.uiState.value.connected)
+        viewModel.selectProvider(ImageHostProvider.SMMS)
+        advanceUntilIdle()
+        assertFalse(viewModel.uiState.value.isLoading)
+        assertEquals(ImageHostProvider.NODE_IMAGE, viewModel.uiState.value.provider)
+        repository.writeFailure = null
+        viewModel.selectProvider(ImageHostProvider.SMMS)
+        advanceUntilIdle()
+        assertEquals(ImageHostProvider.SMMS, viewModel.uiState.value.provider)
+    }
+
+    @Test
+    fun `refresh cannot bring back an image while deletion is pending`() = runTest(dispatcher) {
+        repository.store(ImageHostConfig(ImageHostProvider.NODE_IMAGE, token = KEY))
+        repository.images = listOf(item("delete"), item("keep"))
+        val viewModel = ImageHostViewModel(repository)
+        advanceUntilIdle()
+        val gate = CompletableDeferred<Unit>()
+        repository.deleteGate = gate
+        viewModel.requestDelete(item("delete"))
+        viewModel.confirmDelete()
+        runCurrent()
+        val refreshGate = CompletableDeferred<Unit>()
+        repository.imagesGates[ImageHostProvider.NODE_IMAGE] = refreshGate
+        viewModel.refresh()
+        runCurrent()
+        gate.complete(Unit)
+        runCurrent()
+        refreshGate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(listOf(item("keep")), viewModel.uiState.value.images)
+        assertFalse(viewModel.uiState.value.isLoadingImages)
+    }
+
+    @Test
     fun `a late delete from a previous host does not mutate or announce on the newly selected host`() =
         runTest(dispatcher) {
             repository.store(ImageHostConfig(ImageHostProvider.NODE_IMAGE, token = KEY))
@@ -590,12 +646,14 @@ private class FakeImageHostRepository : ImageHostRepository {
     /** Optional suspension points for exercising interleaved provider switches. */
     var saveGate: CompletableDeferred<Unit>? = null
     var disconnectGate: CompletableDeferred<Unit>? = null
+    var disconnected: ImageHostProvider? = null
     var deleteGate: CompletableDeferred<Unit>? = null
     val imagesGates = mutableMapOf<ImageHostProvider, CompletableDeferred<Unit>>()
     val configGates = mutableMapOf<ImageHostProvider, CompletableDeferred<Unit>>()
 
     /** A device whose Keystore turns every write down. See [save]. */
     var keyStoreRefuses = false
+    var writeFailure: IOException? = null
     val deleted = mutableListOf<String>()
     val saved = mutableListOf<ImageHostConfig>()
     var imagesCalls = 0
@@ -615,32 +673,22 @@ private class FakeImageHostRepository : ImageHostRepository {
     override val current: Flow<ImageHostConfig> = chosen.flatMapLatest { config(it) }
 
     override suspend fun select(provider: ImageHostProvider) {
+        writeFailure?.let { throw it }
         chosen.value = provider
     }
 
     override suspend fun save(config: ImageHostConfig) {
+        writeFailure?.let { throw it }
         saveGate?.await()
         saved += config
         if (keyStoreRefuses) throw ImageHostEncryptionException()
         store(config)
     }
 
-    /**
-     * What `DataStoreImageHostSettings.disconnect` does, host for host.
-     *
-     * Modelled rather than simplified to a blanket reset: the difference between the two — a custom
-     * host keeping an address that still counts as configured — is the bug this fake used to hide.
-     */
     override suspend fun disconnect(provider: ImageHostProvider) {
+        writeFailure?.let { throw it }
         disconnectGate?.await()
-        val existing = configs.value[provider] ?: ImageHostConfig(provider)
-        store(
-            if (provider == ImageHostProvider.CUSTOM) {
-                ImageHostConfig(provider)
-            } else {
-                existing.copy(token = "")
-            },
-        )
+        disconnected = provider
     }
 
     override suspend fun upload(
@@ -650,9 +698,7 @@ private class FakeImageHostRepository : ImageHostRepository {
 
     override suspend fun images(expected: ImageHostConfig?): List<HostedImage> {
         imagesCalls++
-        val provider = chosen.value
-        val currentConfig = configs.value[provider] ?: ImageHostConfig(provider)
-        if (!currentConfig.provider.browsable) throw ImageHostException(ImageHostError.Unsupported)
+        val provider = expected?.provider ?: chosen.value
         imagesGates[provider]?.await()
         failure?.let { throw it }
         return imagesByProvider[provider] ?: images

@@ -169,18 +169,17 @@ class ImageHostSettingsTest {
     @Test
     fun `a corrupt old store yields a selection and cleans up the corrupt file`() = runTest {
         var cleared = false
-        val migration = LegacyNodeImageKeyMigration(
-            readLegacyKey = { throw CorruptionException("bad protobuf") },
-            clearCorruptLegacy = { cleared = true },
+        val store = newTempStore(
+            migrations = listOf(
+                LegacyNodeImageKeyMigration { throw CorruptionException("bad protobuf") },
+                ImageHostSecretEncryptionMigration(ReversingCipher),
+                LegacyNodeImageCleanupMigration({ true }, { cleared = true }),
+            ),
         )
-
-        val migrated = migration.migrate(emptyPreferences())
-        assertFalse("corrupt file must not be cleared before DataStore persists SELECTED", cleared)
-        migration.cleanUp()
-
+        val migrated = store.data.first()
         assertEquals(ImageHostProvider.NODE_IMAGE.id, migrated[stringPreferencesKey("selected")])
         assertNull(migrated[stringPreferencesKey("nodeimage.token")])
-        assertTrue("corrupt legacy store must be cleaned up after migration", cleared)
+        assertTrue(cleared)
     }
 
     /**
@@ -350,11 +349,7 @@ class ImageHostSettingsTest {
                 ),
             ),
         )
-        val wrappedStore = rawStore.withLegacyNodeImageCleanup(
-            hasLegacyStore = { legacyExists },
-            clearLegacyStore = { legacyExists = false },
-        )
-        val migratedSettings = DataStoreImageHostSettings(wrappedStore, UnencryptableCipher)
+        val migratedSettings = DataStoreImageHostSettings(rawStore, UnencryptableCipher) { legacyExists = false }
 
         assertEquals(NODE_IMAGE_KEY, migratedSettings.config(ImageHostProvider.NODE_IMAGE).first().token)
         assertTrue("legacy store stays while token is unencrypted", legacyExists)
@@ -434,6 +429,8 @@ class ImageHostSettingsTest {
         val readable = settings.config(ImageHostProvider.CUSTOM).first()
         assertEquals("headersecret", readable.custom.headerValue)
         assertEquals("token=formsecret", readable.custom.formFields)
+        // Other hosts must not carry custom credentials into their gallery snapshots.
+        assertEquals(CustomHostFields(), settings.config(ImageHostProvider.NODE_IMAGE).first().custom)
     }
 
     /**

@@ -708,7 +708,11 @@ class DefaultAppContainer(
 
     override val imageHostRepository: ImageHostRepository by lazy {
         DefaultImageHostRepository(
-            settings = DataStoreImageHostSettings(appContext.imageHostDataStore, KeystoreSecretCipher()),
+            settings = DataStoreImageHostSettings(
+                appContext.imageHostDataStore,
+                KeystoreSecretCipher(),
+                clearLegacyStore = { appContext.clearLegacyNodeImageStore() },
+            ),
             // Not wrapped in `DynamicSignTransport`: that signature is NodeSeek's, and these are six
             // third parties. [transport] is the forum's.
             http = OkHttpTransport(imageHostClient),

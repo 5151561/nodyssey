@@ -11,7 +11,6 @@ import io.github.nodyssey.data.imagehost.ImageHostSecretEncryptionMigration
 import io.github.nodyssey.data.imagehost.LEGACY_NODE_IMAGE_KEY
 import io.github.nodyssey.data.imagehost.LegacyNodeImageCleanupMigration
 import io.github.nodyssey.data.imagehost.LegacyNodeImageKeyMigration
-import io.github.nodyssey.data.imagehost.withLegacyNodeImageCleanup
 import io.github.nodyssey.platform.KeystoreSecretCipher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -77,23 +76,13 @@ internal val Context.offlineDataStore: DataStore<Preferences> by preferencesData
 
 private const val LEGACY_NODE_IMAGE_STORE_NAME = "nodeimage"
 
-internal val Context.imageHostDataStore: DataStore<Preferences>
-    get() {
-        val appContext = applicationContext
-        return appContext.rawImageHostDataStore.withLegacyNodeImageCleanup(
-            hasLegacyStore = { appContext.hasLegacyNodeImageStore() },
-            clearLegacyStore = { appContext.clearLegacyNodeImageStore() },
-        )
-    }
-
-private val Context.rawImageHostDataStore: DataStore<Preferences> by preferencesDataStore(
+internal val Context.imageHostDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "imagehost",
     produceMigrations = { context ->
         val appContext = context.applicationContext
         listOf(
             LegacyNodeImageKeyMigration(
                 readLegacyKey = { appContext.readLegacyNodeImageKey() },
-                clearCorruptLegacy = { appContext.clearLegacyNodeImageStore() },
             ),
             // After the one above, not before: the key it copies in arrives in plaintext, and this is
             // what turns it into ciphertext on the same first read.
@@ -128,7 +117,7 @@ private suspend fun Context.readLegacyNodeImageKey(): String? {
     return legacyNodeImageDataStore.data.first()[LEGACY_NODE_IMAGE_KEY]
 }
 
-private suspend fun Context.clearLegacyNodeImageStore() = withContext(Dispatchers.IO) {
+internal suspend fun Context.clearLegacyNodeImageStore() = withContext(Dispatchers.IO) {
     val file = preferencesDataStoreFile(LEGACY_NODE_IMAGE_STORE_NAME)
     if (!file.exists()) return@withContext
     if (file.delete() || !file.exists()) return@withContext

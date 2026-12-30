@@ -1187,6 +1187,7 @@
     <string name="imagehost_custom_url_prefix_helper">Completes the address where the host answers with a relative path only</string>
     <string name="imagehost_key_save">Save and connect</string>
     <string name="imagehost_key_replace">Save</string>
+    <string name="imagehost_storage_error">Could not save image host settings. Please try again.</string>
     <string name="imagehost_key_saved">Saved</string>
     <string name="imagehost_key_cleared">Disconnected</string>
     <string name="imagehost_key_not_stored">Not saved: this device’s key store refused to keep the credential</string>

@@ -1180,6 +1180,7 @@
     <string name="imagehost_custom_url_prefix_helper">圖床只回傳相對路徑時，用它補成完整位址</string>
     <string name="imagehost_key_save">儲存並連線</string>
     <string name="imagehost_key_replace">儲存</string>
+    <string name="imagehost_storage_error">無法寫入圖床設定，請重試</string>
     <string name="imagehost_key_saved">已儲存</string>
     <string name="imagehost_key_cleared">已中斷連線</string>
     <string name="imagehost_key_not_stored">沒儲存成功：本機的金鑰庫拒絕寫入，金鑰沒有存下來</string>
