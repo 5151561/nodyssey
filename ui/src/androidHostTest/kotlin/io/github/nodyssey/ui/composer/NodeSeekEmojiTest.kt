@@ -32,9 +32,14 @@ class NodeSeekEmojiTest {
             .filterIsInstance<EmojiEntry.Sticker>()
 
         assertTrue(stickers.all { NodeSeekStickers.urlFor(it.name) == it.url })
+        assertEquals(
+            "https://www.nodeseek.com/static/image/sticker/emoji/00.webm",
+            NodeSeekStickers.urlFor("emoji00"),
+        )
         // And nothing beyond it: a name the site has never shipped has to stay text, or a message
         // reading "8:30:" would draw a broken image where the time was.
         assertEquals(null, NodeSeekStickers.urlFor("ac99"))
+        assertEquals(null, NodeSeekStickers.urlFor("emoji99"))
         assertEquals(null, NodeSeekStickers.urlFor("30"))
     }
 }
