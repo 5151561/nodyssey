@@ -3,6 +3,7 @@ package io.github.nodyssey.ui.postdetail
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -32,11 +33,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -46,8 +49,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.isSpecified
 import io.github.nodyssey.model.PostContent
 import io.github.nodyssey.model.PostReactions
 import io.github.nodyssey.model.ReactionAction
@@ -83,6 +88,7 @@ import io.github.plaza.designsys.theme.Spacing
 import io.github.plaza.designsys.theme.TABULAR_FIGURES
 import io.github.plaza.designsys.theme.asSignature
 import org.jetbrains.compose.resources.stringResource
+import kotlin.math.ceil
 
 /**
  * One reply, flat on the page (Lean 2b).
@@ -314,20 +320,61 @@ internal fun UserSignature(
 ) {
     if (nodes.isEmpty()) return
 
+    val signatureStyle =
+        bodyStyle.asSignature().copy(
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    // Match NodeSeek web's `.signature { max-height: 44px; overflow: hidden; }` two-line ceiling,
+    // using the per-line ceiled pixel height (matching StaticLayout) plus any RichContent
+    // inter-block gap between the first two blocks so a two-block signature is not sliced mid-line.
+    val maxSignatureHeightPx =
+        with(LocalDensity.current) {
+            val singleLinePx =
+                when {
+                    signatureStyle.lineHeight.isSpecified -> ceil(signatureStyle.lineHeight.toPx()).toInt()
+                    signatureStyle.fontSize.isSpecified -> ceil((signatureStyle.fontSize * 1.5f).toPx()).toInt()
+                    else -> SIGNATURE_FALLBACK_MAX_HEIGHT.roundToPx() / SIGNATURE_MAX_LINES
+                }
+            singleLinePx * SIGNATURE_MAX_LINES + signatureFirstBlockGap(nodes).roundToPx()
+        }
+
     Column(modifier) {
         HorizontalDivider(
             color = LocalPlazaLayers.current.divider,
             modifier = Modifier.padding(bottom = Spacing.sm),
         )
-        PostRichContent(
-            nodes = nodes,
-            onLinkClick = onOpenBrowser,
-            onImageClick = onImageClick,
-            onQuoteRefClick = { onJumpToFloor(it.floor) },
-            textStyle = bodyStyle.asSignature().copy(
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            ),
-        )
+        Box(
+            modifier = Modifier
+                .clipToBounds()
+                .layout { measurable, constraints ->
+                    val placeable = measurable.measure(constraints.copy(maxHeight = Constraints.Infinity))
+                    layout(placeable.width, minOf(placeable.height, maxSignatureHeightPx)) { placeable.place(0, 0) }
+                },
+        ) {
+            PostRichContent(
+                nodes = nodes,
+                onLinkClick = onOpenBrowser,
+                onImageClick = onImageClick,
+                onQuoteRefClick = { onJumpToFloor(it.floor) },
+                textStyle = signatureStyle,
+            )
+        }
+    }
+}
+
+private const val SIGNATURE_MAX_LINES = 2
+private val SIGNATURE_FALLBACK_MAX_HEIGHT = 44.dp
+
+/** Matches `RichContent.blockSpacing` between the first two blocks so line 2 is not sliced. */
+private fun signatureFirstBlockGap(nodes: List<RichNode>): Dp {
+    if (nodes.size < 2) return 0.dp
+    val first = nodes[0]
+    val second = nodes[1]
+    return when {
+        first is RichNode.BlockImage && second is RichNode.BlockImage -> 0.dp
+        second is RichNode.Heading -> 18.dp
+        first is RichNode.Heading -> 6.dp
+        else -> 10.dp
     }
 }
 

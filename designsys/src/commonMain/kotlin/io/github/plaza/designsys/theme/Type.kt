@@ -7,6 +7,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 
 /**
@@ -162,6 +163,9 @@ fun TextStyle.asSignature(): TextStyle =
         fontSize = fontSize * SIGNATURE_SCALE,
         lineHeight = lineHeight * SIGNATURE_SCALE,
         fontWeight = FontWeight.Normal,
+        // Drop the body style's prose tracking: small roles (`bodySmall`/`labelSmall`) use tight
+        // tracking so two-line signatures do not spill a single trailing character onto a third line.
+        letterSpacing = TextUnit.Unspecified,
     )
 
 private const val SIGNATURE_SCALE = 0.85f
