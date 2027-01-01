@@ -33,6 +33,12 @@ object NodeSeekStickers {
     /** 小黄鸡 — the `xhj` set, mixed png and gif. */
     val XHJ: List<String> = (1..32).map { "xhj${it.pad(3)}" }
 
+    /**
+     * Fluent — the `emoji` set (`00`..`48`), rendered as animated VP9+alpha `.webm` videos in post
+     * HTML with companion `.png` stills at `/static/image/sticker/emoji/{code}.png` for the picker.
+     */
+    val EMOJI: List<String> = (0..48).map { "emoji${it.pad(2)}" }
+
     /** The twelve 小黄鸡 that are stills; the other twenty are animated. */
     private val XHJ_PNG = setOf(1, 2, 3, 5, 6, 7, 11, 22, 24, 25, 31, 32)
 
@@ -41,10 +47,11 @@ object NodeSeekStickers {
             AC.forEach { put(it, "png") }
             YCT.forEach { put(it, "gif") }
             (1..32).forEach { put("xhj${it.pad(3)}", if (it in XHJ_PNG) "png" else "gif") }
+            EMOJI.forEach { put(it, "webm") }
         }
 
     /** Every shortcode the site offers, in the order its editor lists them. */
-    val ALL: List<String> get() = AC + YCT + XHJ
+    val ALL: List<String> get() = AC + YCT + XHJ + EMOJI
 
     /**
      * Where `:name:` points, or null when the site has no such sticker.

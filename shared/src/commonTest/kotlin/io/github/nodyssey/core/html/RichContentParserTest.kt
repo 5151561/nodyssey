@@ -377,4 +377,31 @@ class RichContentParserTest {
             (orderedList.items[1].single() as RichNode.Paragraph).inlines,
         )
     }
+
+    @Test
+    fun `video sticker prefers webm source and falls back to png still for non-webm`() {
+        val nodes =
+            parse(
+                """
+                <p><video autoplay loop muted playsinline class="sticker" width="100" height="100">
+                    <source src="/static/image/sticker/emoji/00.mov" type='video/mp4; codecs="hvc1"'>
+                    <source src="/static/image/sticker/emoji/00.webm" type='video/webm; codecs="vp9"'>
+                </video></p>
+                <p><video autoplay loop muted playsinline class="sticker" width="100" height="100">
+                    <source src="/static/image/sticker/emoji/01.mov" type='video/mp4; codecs="hvc1"'>
+                </video></p>
+                <p><video controls><source src="https://cdn.example/demo.mp4" type="video/mp4"></video></p>
+                """.trimIndent(),
+            )
+
+        assertEquals(2, nodes.size)
+        assertEquals(
+            listOf(InlineNode.Sticker("https://www.nodeseek.com/static/image/sticker/emoji/00.webm", alt = null)),
+            (nodes[0] as RichNode.Paragraph).inlines,
+        )
+        assertEquals(
+            listOf(InlineNode.Sticker("https://www.nodeseek.com/static/image/sticker/emoji/01.png", alt = null)),
+            (nodes[1] as RichNode.Paragraph).inlines,
+        )
+    }
 }

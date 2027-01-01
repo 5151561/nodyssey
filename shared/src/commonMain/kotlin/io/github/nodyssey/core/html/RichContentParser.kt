@@ -485,6 +485,8 @@ object RichContentParser {
                             }
                     }
 
+                "video" -> parseVideoSticker(node)?.let(result::add)
+
                 else -> {
                     for (child in node.childNodes()) parseInlineNode(child, style, result)
                 }
@@ -514,6 +516,41 @@ object RichContentParser {
 
     private fun isSticker(element: Element): Boolean =
         element.hasClass(STICKER_CLASS) || NodeSeekSite.isStickerUrl(element.attr("src"))
+
+    /**
+     * NodeSeek renders its animated Fluent stickers (`:emoji00:`..`:emoji48:`) as
+     * `<video class="sticker"><source src="/static/image/sticker/emoji/00.webm">...</video>`.
+     * Prefer the `.webm` source so Android can play it through `WebmStickerDecoder`; fall back to
+     * the companion `.png` still when only a non-WebM source (such as `.mov`) is present.
+     */
+    private fun parseVideoSticker(element: Element): InlineNode.Sticker? {
+        val sources =
+            element.children().filter { it.tagName() == "source" && it.hasAttr("src") }
+        val rawSrc =
+            element.attr("src").ifBlank {
+                sources.firstOrNull { isWebmSource(it) }?.attr("src")
+                    ?: sources.firstOrNull()?.attr("src").orEmpty()
+            }
+        if (rawSrc.isBlank()) return null
+        if (!element.hasClass(STICKER_CLASS) && !NodeSeekSite.isStickerUrl(rawSrc)) return null
+        val url = NodeSeekSite.absoluteUrl(rawSrc) ?: return null
+        val resolvedUrl =
+            if (isWebmUrl(url)) {
+                url
+            } else {
+                NodeSeekSite.stickerStillUrl(url)
+            }
+        val alt = element.attr("alt").ifBlank { null }
+        return InlineNode.Sticker(resolvedUrl, alt)
+    }
+
+    private fun isWebmSource(source: Element): Boolean =
+        source.attr("type").contains("webm", ignoreCase = true) || isWebmUrl(source.attr("src"))
+
+    private fun isWebmUrl(url: String): Boolean {
+        val pathEnd = url.indexOfAny(charArrayOf('?', '#')).let { if (it < 0) url.length else it }
+        return url.substring(0, pathEnd).endsWith(".webm", ignoreCase = true)
+    }
 
     /** Everything a finished run of inline content needs: trimmed, with quote references folded. */
     private fun finishInlines(inlines: List<InlineNode>): List<InlineNode> =

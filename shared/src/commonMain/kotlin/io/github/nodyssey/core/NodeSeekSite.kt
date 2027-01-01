@@ -331,6 +331,21 @@ object NodeSeekSite {
      */
     fun isStickerUrl(url: String): Boolean = url.contains(STICKER_PATH)
 
+    /**
+     * Maps a video sticker URL (e.g. `/static/image/sticker/emoji/00.webm` or `.mov`) to the
+     * companion `.png` still that NodeSeek serves beside every `is_video` sticker.
+     */
+    fun stickerStillUrl(url: String): String {
+        val suffixStart = url.indexOfAny(charArrayOf('?', '#')).let { if (it < 0) url.length else it }
+        val path = url.substring(0, suffixStart)
+        val dot = path.lastIndexOf('.')
+        if (dot <= path.lastIndexOf('/')) return url
+        if (path.substring(dot + 1).lowercase() !in VIDEO_STICKER_EXTENSIONS) return url
+        return path.substring(0, dot) + ".png" + url.substring(suffixStart)
+    }
+
+    private val VIDEO_STICKER_EXTENSIONS = setOf("webm", "mov", "mp4")
+
     const val NOTIFICATION_PATH = "/notification"
 
     /** The web conversation, for the "open in browser" escape hatch on the message thread. */

@@ -44,6 +44,7 @@ internal fun nodysseyImageLoader(
     ImageLoader
         .Builder(context)
         .components {
+            add(IosVideoStickerStillInterceptor())
             add(IosOfflineImageInterceptor(offlineFiles, ensureOfflineMigrated))
             add(
                 NetworkFetcher.Factory(
@@ -86,6 +87,21 @@ internal fun nodysseyImageLoader(
                 .build()
         }
         .build()
+
+/**
+ * Maps video sticker URLs (`.webm` / `.mov`) onto the companion `.png` still on iOS, where Coil
+ * does not decode VP9+alpha WebM animations.
+ */
+private class IosVideoStickerStillInterceptor : Interceptor {
+    override suspend fun intercept(chain: Interceptor.Chain): ImageResult {
+        val url = chain.request.data as? String ?: return chain.proceed()
+        if (!NodeSeekSite.isStickerUrl(url)) return chain.proceed()
+        val still = NodeSeekSite.stickerStillUrl(url)
+        if (still == url) return chain.proceed()
+        val request = chain.request.newBuilder().data(still).build()
+        return chain.withRequest(request).proceed()
+    }
+}
 
 /**
  * Draws a downloaded picture from the per-site offline store instead of fetching it from the

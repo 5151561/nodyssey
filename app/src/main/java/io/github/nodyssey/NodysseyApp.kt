@@ -25,6 +25,7 @@ import io.github.nodyssey.image.AvifImageDecoder
 import io.github.nodyssey.image.EinkAwareCrossfade
 import io.github.nodyssey.image.ImageCallRouter
 import io.github.nodyssey.image.ImageNetworkPolicyInterceptor
+import io.github.nodyssey.image.WebmStickerDecoder
 import io.github.nodyssey.notifications.NotificationChannels
 import io.github.nodyssey.notifications.NotificationPollScheduler
 import io.github.nodyssey.platform.AdaptiveSvgDecoderFactory
@@ -257,6 +258,7 @@ open class NodysseyApp :
                 // including every AVIF once the platform has been seen decoding one. See
                 // [AvifImageDecoder] for how that is decided.
                 add(AvifImageDecoder.Factory())
+                add(WebmStickerDecoder.Factory())
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                     add(AnimatedImageDecoder.Factory())
                 } else {
